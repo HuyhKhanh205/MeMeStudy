@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -513,11 +514,86 @@ public class InMemoryStore {
         return Collections.unmodifiableList(ROUNDS);
     }
 
+    /** Tìm vòng thi ở MỌI đợt (kể cả đợt đã kết thúc — học sinh vẫn được ôn lại bài cũ). */
     public static RoundDto findRoundById(int roundId) {
+        if (DatabaseManager.isMariaDbAvailable()) {
+            try (Connection conn = DatabaseManager.getConnection();
+                 PreparedStatement ps = conn.prepareStatement(
+                         "SELECT id, season_id, prerequisite_round_id, round_order, round_number, status, title, description, duration_minutes, question_count, is_open FROM rounds WHERE id = ?")) {
+                ps.setInt(1, roundId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        int preId = rs.getInt("prerequisite_round_id");
+                        Integer preObj = rs.wasNull() ? null : preId;
+                        return new RoundDto(
+                                rs.getInt("id"),
+                                rs.getString("season_id"),
+                                preObj,
+                                rs.getInt("round_order"),
+                                rs.getString("round_number"),
+                                rs.getString("status"),
+                                rs.getString("title"),
+                                rs.getString("description"),
+                                rs.getInt("duration_minutes"),
+                                rs.getInt("question_count"),
+                                rs.getBoolean("is_open"));
+                    }
+                }
+            } catch (Exception e) {
+                System.err.println("[MariaDB] findRoundById error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
+            }
+        }
         for (RoundDto r : getRounds()) {
             if (r.getId() == roundId) return r;
         }
         return null;
+    }
+
+    /** Đề có nằm trong danh sách giáo viên giao (bảng teacher_assignments) hoặc là đề giáo viên tải lên không. */
+    private static boolean isTeacherAssignedExam(Integer examId) {
+        if (examId == null || !DatabaseManager.isMariaDbAvailable()) {
+            return false;
+        }
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT 1 FROM teacher_assignments WHERE exam_id = ? UNION SELECT 1 FROM exams WHERE id = ? AND exam_order = 0 LIMIT 1")) {
+            ps.setInt(1, examId);
+            ps.setInt(2, examId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (Exception e) {
+            System.err.println("[MariaDB] isTeacherAssignedExam error: " + e.getMessage());
+            DatabaseManager.failIfProduction(e);
+            return false;
+        }
+    }
+
+    /**
+     * Học sinh có được làm bài {@code examId} của vòng này không — cùng quy tắc với app:
+     * <ul>
+     *   <li>đề giáo viên giao: luôn được làm;</li>
+     *   <li>bài đã làm rồi: luôn được làm lại ở chế độ ôn tập, kể cả vòng của đợt đã kết thúc;</li>
+     *   <li>còn lại: theo trạng thái riêng của học sinh ở đợt hiện tại (vòng LOCKED thì không được).</li>
+     * </ul>
+     * Trả về null nếu được phép, ngược lại là câu báo lỗi.
+     */
+    public static String checkCanStartExam(int userId, RoundDto round, Integer examId) {
+        boolean doneBefore = examId != null && getResultsForUser(userId).stream()
+                .anyMatch(a -> examId.equals(a.getExamId()));
+        if (doneBefore || isTeacherAssignedExam(examId)) {
+            return null; // ôn lại bài đã làm, hoặc đề giáo viên đã giao (giao là để học sinh làm ngay)
+        }
+        for (RoundDto r : getRoundsForUser(userId)) {
+            if (r.getId() == round.getId()) {
+                return "LOCKED".equalsIgnoreCase(r.getStatus())
+                        ? "Vòng thi này chưa mở với tài khoản của bạn. Hãy hoàn thành vòng trước nhé!"
+                        : null;
+            }
+        }
+        // Vòng của đợt đã kết thúc mà chưa từng làm bài này
+        return "Đợt thi của vòng này đã kết thúc.";
     }
 
     public static List<QuestionDto> getQuestions() {
@@ -820,19 +896,24 @@ public class InMemoryStore {
                 }
 
                 try (PreparedStatement qps = conn.prepareStatement(
-                             "INSERT INTO questions (exam_id, question_type, content, correct_index, correct_choice_id, explanation) VALUES (?, 'TEXT', ?, ?, 0, ?)",
+                             "INSERT INTO questions (exam_id, question_type, content, correct_index, correct_choice_id, explanation, audio_url, image_url) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
                              Statement.RETURN_GENERATED_KEYS);
                      PreparedStatement cps = conn.prepareStatement(
                              "INSERT INTO question_choices (id, question_id, choice_index, content) VALUES (?, ?, ?, ?)");
                      PreparedStatement ups = conn.prepareStatement(
                              "UPDATE questions SET correct_choice_id = ? WHERE id = ?")) {
                     for (com.memestudy.backend.ai.ExamImportService.DraftQuestion q : questions) {
+                        // Có audio → câu nghe (LISTENING); chỉ có ảnh → câu hình (IMAGE); không có → TEXT
+                        String type = q.getAudioUrl() != null ? "LISTENING" : q.getImageUrl() != null ? "IMAGE" : "TEXT";
                         qps.setInt(1, examId);
-                        qps.setString(2, q.getContent());
-                        qps.setInt(3, q.getCorrectIndex());
+                        qps.setString(2, type);
+                        qps.setString(3, q.getContent());
+                        qps.setInt(4, q.getCorrectIndex());
                         String explanation = q.getExplanation();
-                        if (explanation == null || explanation.isBlank()) qps.setNull(4, java.sql.Types.VARCHAR);
-                        else qps.setString(4, explanation);
+                        if (explanation == null || explanation.isBlank()) qps.setNull(5, java.sql.Types.VARCHAR);
+                        else qps.setString(5, explanation);
+                        qps.setString(6, q.getAudioUrl());
+                        qps.setString(7, q.getImageUrl());
                         qps.executeUpdate();
                         int questionId;
                         try (ResultSet keys = qps.getGeneratedKeys()) {
@@ -922,11 +1003,83 @@ public class InMemoryStore {
      * @return true nếu đã xoá; false nếu không tìm thấy hoặc là bài thi gốc của vòng
      */
     public static boolean deleteTeacherExam(int examId) throws java.sql.SQLException {
-        try (Connection conn = DatabaseManager.getConnection();
-             PreparedStatement ps = conn.prepareStatement("DELETE FROM exams WHERE id = ? AND exam_order = 0")) {
-            ps.setInt(1, examId);
-            return ps.executeUpdate() > 0;
+        try (Connection conn = DatabaseManager.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                // Ảnh / audio của các câu trong đề (dạng "media:<id>") — xoá theo đề để không còn file mồ côi
+                Set<Integer> mediaIds = new java.util.HashSet<>();
+                try (PreparedStatement ms = conn.prepareStatement(
+                        "SELECT q.audio_url, q.image_url FROM questions q JOIN exams e ON e.id = q.exam_id WHERE e.id = ? AND e.exam_order = 0")) {
+                    ms.setInt(1, examId);
+                    try (ResultSet rs = ms.executeQuery()) {
+                        while (rs.next()) {
+                            for (String ref : new String[] { rs.getString(1), rs.getString(2) }) {
+                                Integer id = MediaStore.parseRef(ref);
+                                if (id != null) mediaIds.add(id);
+                            }
+                        }
+                    }
+                }
+                boolean deleted;
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM exams WHERE id = ? AND exam_order = 0")) {
+                    ps.setInt(1, examId);
+                    deleted = ps.executeUpdate() > 0;
+                }
+                if (deleted) MediaStore.deleteAll(conn, mediaIds);
+                conn.commit();
+                return deleted;
+            } catch (java.sql.SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
         }
+    }
+
+    /**
+     * Trạng thái các vòng của đợt hiện tại THEO TỪNG HỌC SINH (tính từ bài đã làm, không dùng cột status chung
+     * trong bảng rounds): vòng trước chưa xong → LOCKED; đủ 3 bài → COMPLETED; còn lại → IN_PROGRESS.
+     * Dùng chung cho /user-data (app hiển thị) và lúc bắt đầu làm bài (máy chủ kiểm tra) để hai bên luôn khớp nhau.
+     */
+    public static List<RoundDto> getRoundsForUser(int userId) {
+        List<AttemptResultDto> userAttempts = getResultsForUser(userId);
+        List<RoundDto> baseRounds = getRounds();
+        List<RoundDto> userRounds = new ArrayList<>();
+        boolean prevRoundCompleted = true;
+        for (RoundDto r : baseRounds) {
+            long doneExams = userAttempts.stream()
+                    .filter(a -> a.getRoundId() == r.getId())
+                    .filter(a -> a.getExamOrder() == null || a.getExamOrder() > 0) // bỏ đề giáo viên tải lên
+                    .map(a -> a.getExamId() != null ? a.getExamId() : a.getExamOrder())
+                    .distinct()
+                    .count();
+            String computedStatus;
+            boolean computedOpen;
+            if (!prevRoundCompleted) {
+                computedStatus = "LOCKED";
+                computedOpen = false;
+            } else if (doneExams >= 3) {
+                computedStatus = "COMPLETED";
+                computedOpen = true;
+            } else {
+                computedStatus = "IN_PROGRESS";
+                computedOpen = true;
+            }
+            prevRoundCompleted = "COMPLETED".equals(computedStatus);
+            userRounds.add(new RoundDto(
+                    r.getId(),
+                    r.getSeasonId(),
+                    r.getPrerequisiteRoundId(),
+                    r.getOrder(),
+                    r.getRoundNumber(),
+                    computedStatus,
+                    r.getTitle(),
+                    r.getDescription(),
+                    r.getDurationMinutes(),
+                    r.getQuestionCount(),
+                    computedOpen
+            ));
+        }
+        return userRounds;
     }
 
     /**
@@ -1020,44 +1173,7 @@ public class InMemoryStore {
         studentMap.put("coins", user.getId() == 1 ? coins : getResultsForUser(user.getId()).size() * 20);
         studentMap.put("streakDays", user.getId() == 1 ? streakDays : (getResultsForUser(user.getId()).isEmpty() ? 0 : 1));
 
-        List<AttemptResultDto> userAttempts = getResultsForUser(user.getId());
-        List<RoundDto> baseRounds = getRounds();
-        List<RoundDto> userRounds = new ArrayList<>();
-        boolean prevRoundCompleted = true;
-        for (RoundDto r : baseRounds) {
-            long doneExams = userAttempts.stream()
-                    .filter(a -> a.getRoundId() == r.getId())
-                    .filter(a -> a.getExamOrder() == null || a.getExamOrder() > 0) // bỏ đề giáo viên tải lên
-                    .map(a -> a.getExamId() != null ? a.getExamId() : a.getExamOrder())
-                    .distinct()
-                    .count();
-            String computedStatus;
-            boolean computedOpen;
-            if (!prevRoundCompleted) {
-                computedStatus = "LOCKED";
-                computedOpen = false;
-            } else if (doneExams >= 3) {
-                computedStatus = "COMPLETED";
-                computedOpen = true;
-            } else {
-                computedStatus = "IN_PROGRESS";
-                computedOpen = true;
-            }
-            prevRoundCompleted = "COMPLETED".equals(computedStatus);
-            userRounds.add(new RoundDto(
-                    r.getId(),
-                    r.getSeasonId(),
-                    r.getPrerequisiteRoundId(),
-                    r.getOrder(),
-                    r.getRoundNumber(),
-                    computedStatus,
-                    r.getTitle(),
-                    r.getDescription(),
-                    r.getDurationMinutes(),
-                    r.getQuestionCount(),
-                    computedOpen
-            ));
-        }
+        List<RoundDto> userRounds = getRoundsForUser(user.getId());
 
         payload.put("databaseConnected", DatabaseManager.isMariaDbAvailable());
         payload.put("student", studentMap);
@@ -1065,7 +1181,7 @@ public class InMemoryStore {
         payload.put("rounds", userRounds);
         payload.put("exams", examsList);
         payload.put("questions", getQuestions());
-        payload.put("attempts", userAttempts);
+        payload.put("attempts", getResultsForUser(user.getId()));
         payload.put("teacherAssignments", assignmentsList);
         return payload;
     }

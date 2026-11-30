@@ -9,6 +9,7 @@ import com.memestudy.backend.model.RoundDto;
 import com.memestudy.backend.model.UserDto;
 import com.memestudy.backend.security.JwtUtil;
 import com.memestudy.backend.store.InMemoryStore;
+import com.memestudy.backend.store.MediaStore;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -180,11 +181,26 @@ public class ExamResource {
             String explanation = q.getExplanation() == null ? "" : q.getExplanation().trim();
             if (explanation.length() > 1000) explanation = explanation.substring(0, 1000);
 
+            // Ảnh / audio: chỉ nhận "media:<id>" đã tải lên qua POST /media và đúng loại file
+            String imageUrl;
+            String audioUrl;
+            try {
+                imageUrl = checkMediaRef(q.getImageUrl(), MediaStore.KIND_IMAGE);
+                audioUrl = checkMediaRef(q.getAudioUrl(), MediaStore.KIND_AUDIO);
+            } catch (IllegalArgumentException bad) {
+                return error(Response.Status.BAD_REQUEST, label + bad.getMessage());
+            } catch (java.sql.SQLException dbError) {
+                System.err.println("[MariaDB] checkMediaRef error: " + dbError.getMessage());
+                return error(Response.Status.INTERNAL_SERVER_ERROR, "Không kiểm tra được file đính kèm. Thử lại nhé.");
+            }
+
             DraftQuestion clean = new DraftQuestion();
             clean.setContent(content);
             clean.setChoices(choices);
             clean.setCorrectIndex(correct);
             clean.setExplanation(explanation);
+            clean.setImageUrl(imageUrl);
+            clean.setAudioUrl(audioUrl);
             questions.add(clean);
         }
 
@@ -220,6 +236,18 @@ public class ExamResource {
     }
 
     // ---------------------------------------------------------------- Helpers
+
+    /** null / rỗng → null; "media:<id>" đúng loại → giữ nguyên; còn lại → IllegalArgumentException kèm lý do. */
+    private static String checkMediaRef(String ref, String expectedKind) throws java.sql.SQLException {
+        if (ref == null || ref.isBlank()) return null;
+        Integer id = MediaStore.parseRef(ref);
+        String what = MediaStore.KIND_AUDIO.equals(expectedKind) ? "audio" : "ảnh";
+        if (id == null) throw new IllegalArgumentException(what + " đính kèm không hợp lệ.");
+        String kind = MediaStore.kindOf(id);
+        if (kind == null) throw new IllegalArgumentException("không tìm thấy " + what + " đã tải lên — hãy chọn lại file.");
+        if (!expectedKind.equals(kind)) throw new IllegalArgumentException("file đính kèm không phải " + what + ".");
+        return MediaStore.toRef(id);
+    }
 
     private static UserDto currentUser(String authHeader) {
         Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);

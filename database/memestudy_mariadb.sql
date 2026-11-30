@@ -16,6 +16,7 @@ DROP TABLE IF EXISTS attempt_answers;
 DROP TABLE IF EXISTS attempts;
 DROP TABLE IF EXISTS teacher_assignments;
 DROP TABLE IF EXISTS question_choices;
+DROP TABLE IF EXISTS question_media;
 DROP TABLE IF EXISTS questions;
 DROP TABLE IF EXISTS exams;
 DROP TABLE IF EXISTS rounds;
@@ -101,6 +102,18 @@ CREATE TABLE question_choices (
   choice_index INT NOT NULL,
   content VARCHAR(500) NOT NULL,
   CONSTRAINT fk_choices_question FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6b. Ảnh / audio của câu hỏi do giáo viên tải lên (questions.image_url / audio_url = 'media:<id>')
+CREATE TABLE question_media (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  kind VARCHAR(10) NOT NULL,
+  mime_type VARCHAR(100) NOT NULL,
+  file_name VARCHAR(255) DEFAULT NULL,
+  size_bytes INT NOT NULL,
+  data MEDIUMBLOB NOT NULL,
+  uploaded_by INT DEFAULT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 7. Bảng đề kiểm tra giáo viên giao (Teacher Assignments — liên kết tới users, rounds, exams)

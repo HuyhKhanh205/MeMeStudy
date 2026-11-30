@@ -83,6 +83,9 @@ public final class ExamImportService {
         private Integer correctIndex;
         private String explanation;
         private Boolean answerFromDocument;
+        /** Ảnh / audio minh hoạ dạng "media:<id>" (giáo viên tự thêm khi soạn đề), có thể null. */
+        private String imageUrl;
+        private String audioUrl;
 
         public DraftQuestion() {
         }
@@ -97,6 +100,10 @@ public final class ExamImportService {
         public void setExplanation(String explanation) { this.explanation = explanation; }
         public Boolean getAnswerFromDocument() { return answerFromDocument; }
         public void setAnswerFromDocument(Boolean answerFromDocument) { this.answerFromDocument = answerFromDocument; }
+        public String getImageUrl() { return imageUrl; }
+        public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
+        public String getAudioUrl() { return audioUrl; }
+        public void setAudioUrl(String audioUrl) { this.audioUrl = audioUrl; }
     }
 
     /**

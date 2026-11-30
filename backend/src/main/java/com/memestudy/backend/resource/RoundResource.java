@@ -66,9 +66,12 @@ public class RoundResource {
                     .entity(ApiResponse.error("Không tìm thấy vòng thi."))
                     .build();
         }
-        if (!round.getIsOpen() || "LOCKED".equalsIgnoreCase(round.getStatus())) {
+        // Kiểm tra theo tiến độ RIÊNG của học sinh (giống app), không theo cột status chung của bảng rounds.
+        // Trước đây dùng trạng thái chung nên có bài app cho làm nhưng tới lúc nộp lại bị báo "chưa mở".
+        String denied = InMemoryStore.checkCanStartExam(user.getId(), round, examId);
+        if (denied != null) {
             return Response.status(Response.Status.BAD_REQUEST)
-                    .entity(ApiResponse.error("Vòng thi này chưa mở."))
+                    .entity(ApiResponse.error(denied))
                     .build();
         }
 
