@@ -11,3 +11,9 @@ ai.local.properties
 
 # Mật khẩu MariaDB của từng máy — KHÔNG commit (xem db.local.properties.example)
 db.local.properties
+
+# Thư mục tạm của Tomcat nhúng (tạo khi chạy backend)
+tomcat.*/
+
+# Cấu hình IntelliJ riêng từng máy (tab đang mở, tài khoản GitHub...)
+.idea/workspace.xml
