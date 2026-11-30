@@ -20,7 +20,10 @@ export function useCountdown(deadline: string | null, onExpire?: () => void) {
   const target = deadline ? new Date(deadline).getTime() : null;
   const [secondsLeft, setSecondsLeft] = useState(() => (target ? secondsUntil(target) : 0));
   const onExpireRef = useRef(onExpire);
-  onExpireRef.current = onExpire;
+  // Luôn giữ callback mới nhất, cập nhật sau mỗi lần render (không ghi ref trong lúc render)
+  useEffect(() => {
+    onExpireRef.current = onExpire;
+  });
 
   useEffect(() => {
     if (target == null) return;

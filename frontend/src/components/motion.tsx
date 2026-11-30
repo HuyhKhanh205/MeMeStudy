@@ -165,11 +165,12 @@ export function usePressScale(pressedScale = 0.95) {
   const style = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
   return {
     style,
+    // .set() thay cho `s.value = ...`: cách Reanimated 4 khuyên dùng, tương thích React Compiler
     onPressIn: () => {
-      s.value = withTiming(pressedScale, { duration: 90 });
+      s.set(withTiming(pressedScale, { duration: 90 }));
     },
     onPressOut: () => {
-      s.value = withSpring(1, { damping: 8, stiffness: 260 });
+      s.set(withSpring(1, { damping: 8, stiffness: 260 }));
     },
   };
 }
@@ -192,10 +193,7 @@ export function CountUp({
   const [current, setCurrent] = useState(reduced ? value : 0);
   const frame = useRef<number | null>(null);
   useEffect(() => {
-    if (reduced) {
-      setCurrent(value);
-      return;
-    }
+    if (reduced) return; // giảm chuyển động: hiện thẳng giá trị cuối (xem dòng return bên dưới)
     let start: number | null = null;
     const timer = setTimeout(() => {
       const step = (now: number) => {
@@ -211,7 +209,7 @@ export function CountUp({
       if (frame.current != null) cancelAnimationFrame(frame.current);
     };
   }, [reduced, value, duration, delay]);
-  return <Text style={style}>{format(current)}</Text>;
+  return <Text style={style}>{format(reduced ? value : current)}</Text>;
 }
 
 /** Hiệu ứng xuất hiện lần lượt cho phần tử thứ `index` trong danh sách. */

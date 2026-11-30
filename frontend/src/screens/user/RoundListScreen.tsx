@@ -25,7 +25,6 @@ import {
   getExamStatus,
   getRoundProgress,
   getRoundRank,
-  getRoundScore,
   getRuntimeAttempts,
   roundExamsOf,
   mockRounds,
@@ -36,7 +35,7 @@ import {
   type ExamAttempt,
   type SeasonRound,
 } from '../../services/mock/data';
-import { colors, gameFonts, spacing, typography } from '../../theme';
+import { gameFonts, spacing } from '../../theme';
 import { showAlert } from '../../utils/confirm';
 
 type Props = CompositeScreenProps<

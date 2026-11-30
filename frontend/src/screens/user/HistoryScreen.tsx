@@ -28,7 +28,7 @@ import {
   type ExamAttempt,
   type Season,
 } from '../../services/mock/data';
-import { colors, gameFonts, spacing, typography } from '../../theme';
+import { colors, gameFonts, spacing } from '../../theme';
 
 function formatDateTime(iso: string): string {
   try {
