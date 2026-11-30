@@ -13,7 +13,7 @@ export default function AdminStack() {
       <Stack.Screen name="Dashboard" component={DashboardScreen} options={{ title: 'Quản trị' }} />
       <Stack.Screen name="QuestionList" component={QuestionListScreen} options={{ title: 'Câu hỏi' }} />
       <Stack.Screen name="ExamList" component={ExamListScreen} options={{ title: 'Đề thi' }} />
-      <Stack.Screen name="ExamImport" component={ExamImportScreen} options={{ title: 'Tải đề lên (AI)' }} />
+      <Stack.Screen name="ExamImport" component={ExamImportScreen} options={{ title: 'Soạn đề kiểm tra' }} />
     </Stack.Navigator>
   );
 }

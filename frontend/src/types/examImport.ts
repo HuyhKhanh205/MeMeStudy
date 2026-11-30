@@ -1,4 +1,4 @@
-/** Tải đề lên (giáo viên): Gemini đọc file → bản nháp → giáo viên xem lại → tạo bài kiểm tra. */
+/** Soạn đề (giáo viên): Gemini đọc file hoặc soạn tay → bản nháp (kèm ảnh / audio) → tạo bài kiểm tra. */
 
 /** File gửi lên backend dưới dạng base64 (POST /exams/import). */
 export interface ExamImportRequest {
@@ -14,6 +14,25 @@ export interface DraftQuestion {
   correctIndex: number;
   explanation: string;
   answerFromDocument?: boolean;
+  /** Ảnh minh hoạ: "media:<id>" (đã tải lên backend) hoặc data URL ở chế độ mock. */
+  imageUrl?: string | null;
+  /** Đoạn nghe: "media:<id>" hoặc data URL ở chế độ mock. Có audio thì câu thành dạng NGHE. */
+  audioUrl?: string | null;
+}
+
+/** POST /media — giáo viên tải ảnh / audio cho câu hỏi. */
+export interface MediaUploadRequest {
+  fileName: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
+export interface UploadedMedia {
+  /** Giá trị gắn vào câu hỏi: "media:<id>" (hoặc data URL ở chế độ mock). */
+  url: string;
+  kind: 'IMAGE' | 'AUDIO';
+  mimeType: string;
+  size: number;
 }
 
 export interface ExamDraft {

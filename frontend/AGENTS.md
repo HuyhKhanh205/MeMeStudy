@@ -35,7 +35,8 @@ This app uses **React Navigation** (not Expo Router). All source code lives in `
 - `src/store/` — Redux Toolkit store + RTK Query (`api.ts`). Screens read server data through its hooks; endpoints wrap the services above (so axios + mock still apply). Cache is reset on logout.
 - `src/components/game/` + `src/theme/game.ts` — Figma "Style A – Game hoá" UI used by Exam/Result. Illustrations and colorful icons (tab bar, stars) are Microsoft Fluent Emoji 3D PNGs (MIT) in `assets/emoji/` via `src/components/Emoji.tsx`; UI icons are Ionicons. Every new graphic must be listed in `CREDITS.md`.
 - `src/components/motion.tsx` — shared Reanimated 4 effects (Float, Swim, Sway, RiseFade, PopIn, Bounce, Pulse, usePressScale, CountUp, listEntering). Reuse these for new screens; every effect must respect `useReducedMotion()`. If web throws "useAnimatedStyle was used without ... Babel plugin", restart with `npx expo start -c`.
-- `src/hooks/` (`useAuth` + `AuthProvider`, `useCountdown`), `src/types/`, `src/utils/` (`config.ts`, `tokenStorage.ts`)
+- Question media: images/audio are stored as `media:<id>` (backend `POST /media`, served at `GET /api/media/<id>`). Resolve with `utils/media.ts` (`resolveMediaUri`, legacy emoji names via `emojiNameOf`); play audio with `hooks/useAudioClip.ts` (expo-audio). Teacher exam editor card: `components/exam/DraftQuestionCard.tsx`.
+- `src/hooks/` (`useAuth` + `AuthProvider`, `useCountdown`, `useAudioClip`), `src/types/`, `src/utils/` (`config.ts`, `tokenStorage.ts`)
 
 ## Building with EAS
 

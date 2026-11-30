@@ -52,7 +52,10 @@ export default function ExamListScreen({ navigation }: Props) {
 
   const header = (
     <View style={styles.header}>
-      <Button title="Tải đề lên (Gemini AI)" onPress={() => navigation.navigate('ExamImport')} />
+      <Button
+        title="Soạn / tải đề lên (ảnh, audio, Gemini AI)"
+        onPress={() => navigation.navigate('ExamImport')}
+      />
       <Text
         fontSize={typography.heading.fontSize}
         fontWeight={typography.heading.fontWeight}
@@ -66,7 +69,8 @@ export default function ExamListScreen({ navigation }: Props) {
         <Text color={colors.danger}>{queryErrorMessage(examsQuery.error)}</Text>
       ) : uploaded.length === 0 ? (
         <Text color={colors.textMuted}>
-          Chưa có đề nào. Bấm “Tải đề lên” để tạo đề từ file PDF/Word.
+          Chưa có đề nào. Bấm “Soạn / tải đề lên” để soạn đề (có thể kèm ảnh, audio) hoặc tạo từ
+          file PDF/Word.
         </Text>
       ) : (
         uploaded.map((exam) => (

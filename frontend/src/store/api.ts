@@ -15,9 +15,11 @@ import type {
   ExamDraft,
   ExamImportRequest,
   ExamSummary,
+  MediaUploadRequest,
   Question,
   Round,
   SubmitRequest,
+  UploadedMedia,
 } from '../types';
 
 /** Lỗi lưu trong Redux phải là object thường (serializable), không phải instance ApiError. */
@@ -96,6 +98,11 @@ export const api = createApi({
       queryFn: (body) => run(() => examService.importFile(body)),
     }),
 
+    /** Tải ảnh / audio cho câu hỏi khi soạn đề → "media:<id>" để gắn vào câu. */
+    uploadMedia: build.mutation<UploadedMedia, MediaUploadRequest>({
+      queryFn: (body) => run(() => examService.uploadMedia(body)),
+    }),
+
     /** Lưu bản nháp thành bài kiểm tra → danh sách đề và câu hỏi tự tải lại. */
     createExam: build.mutation<CreatedExam, CreateExamRequest>({
       queryFn: (body) => run(() => examService.create(body)),
@@ -124,6 +131,7 @@ export const {
   useExplainAnswerMutation,
   useGetExamsQuery,
   useImportExamFileMutation,
+  useUploadMediaMutation,
   useCreateExamMutation,
   useDeleteExamMutation,
 } = api;
