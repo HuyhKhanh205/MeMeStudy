@@ -10,6 +10,7 @@ import com.memestudy.backend.model.UserDto;
 import com.memestudy.backend.security.JwtUtil;
 import com.memestudy.backend.store.InMemoryStore;
 import com.memestudy.backend.store.MediaStore;
+import com.memestudy.backend.store.TeacherStore;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -214,6 +215,24 @@ public class ExamResource {
         } catch (Exception e) {
             System.err.println("[MariaDB] createTeacherExam error: " + e.getMessage());
             return error(Response.Status.INTERNAL_SERVER_ERROR, "Không lưu được đề vào database. Thử lại nhé.");
+        }
+    }
+
+    /** Chi tiết đề cho giáo viên: thông tin, câu hỏi (kèm đáp án, ảnh / audio) và bảng điểm học sinh. */
+    @GET
+    @Path("/{id}")
+    public Response examDetail(@PathParam("id") int id, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        try {
+            Map<String, Object> detail = TeacherStore.examDetail(id);
+            if (detail == null) return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
+            return Response.ok(ApiResponse.ok(detail)).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] examDetail error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không đọc được chi tiết đề.");
         }
     }
 

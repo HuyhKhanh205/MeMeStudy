@@ -976,7 +976,10 @@ public class InMemoryStore {
              PreparedStatement ps = conn.prepareStatement(
                      "SELECT e.id, e.round_id, r.title AS round_title, e.exam_order, e.title, e.duration_minutes,"
                              + " (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) AS real_count,"
-                             + " (SELECT ta.deadline FROM teacher_assignments ta WHERE ta.exam_id = e.id ORDER BY ta.id DESC LIMIT 1) AS deadline"
+                             + " (SELECT ta.deadline FROM teacher_assignments ta WHERE ta.exam_id = e.id ORDER BY ta.id DESC LIMIT 1) AS deadline,"
+                             // Bài làm chính thức của học sinh (bỏ lượt ôn tập) — hiện ở giao diện giáo viên
+                             + " (SELECT COUNT(*) FROM attempts a JOIN users u ON u.id = a.user_id WHERE a.exam_id = e.id AND a.mode = 'exam' AND u.role = 'USER') AS submissions,"
+                             + " (SELECT AVG(a.score) FROM attempts a JOIN users u ON u.id = a.user_id WHERE a.exam_id = e.id AND a.mode = 'exam' AND u.role = 'USER') AS avg_score"
                              + " FROM exams e JOIN rounds r ON r.id = e.round_id ORDER BY (e.exam_order = 0) DESC, e.id DESC");
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
@@ -990,7 +993,17 @@ public class InMemoryStore {
                 ex.put("durationMinutes", rs.getInt("duration_minutes"));
                 ex.put("deadline", rs.getString("deadline"));
                 ex.put("source", rs.getInt("exam_order") == 0 ? "TEACHER" : "ROUND");
+                int submissions = rs.getInt("submissions");
+                ex.put("submissionCount", submissions);
+                ex.put("averageScore", submissions == 0 ? null : Math.round(rs.getDouble("avg_score")));
                 list.add(ex);
+            }
+        }
+        // Bài mẫu của vòng chưa có câu riêng → học sinh nhận câu của bài cùng thứ tự (getQuestionsForExam);
+        // hiển thị đúng số câu học sinh thực sự làm thay vì "0 câu".
+        for (Map<String, Object> ex : list) {
+            if ((Integer) ex.get("questionCount") == 0 && (Integer) ex.get("order") > 0) {
+                ex.put("questionCount", getQuestionsForExam((Integer) ex.get("id")).size());
             }
         }
         return list;
