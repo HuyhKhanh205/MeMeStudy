@@ -234,6 +234,13 @@ public class DatabaseManager {
             System.err.println("[MariaDB] Không tạo được bảng question_media: " + e.getMessage());
         }
 
+        // Bảng cài đặt đề (thêm 30/11/2026): ẩn/hiện, lịch mở/đóng, số lần làm, chính sách xem điểm / xem lại...
+        try (Statement st = conn.createStatement()) {
+            st.executeUpdate(com.memestudy.backend.store.ExamSettingsStore.DDL);
+        } catch (Exception e) {
+            System.err.println("[MariaDB] Không tạo được bảng exam_settings: " + e.getMessage());
+        }
+
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT id, password_hash FROM users WHERE username IN ('user', 'admin', 'teacher')")) {
             try (ResultSet rs = ps.executeQuery()) {

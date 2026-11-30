@@ -1,11 +1,16 @@
 package com.memestudy.backend.store;
 
 import com.memestudy.backend.db.DatabaseManager;
+import com.memestudy.backend.ai.ExamImportService.DraftQuestion;
+import com.memestudy.backend.model.ChoiceDto;
 import com.memestudy.backend.model.QuestionDto;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -128,10 +133,144 @@ public final class TeacherStore {
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("exam", exam);
+        detail.put("settings", ExamSettingsStore.get(examId).toMap());
         detail.put("stats", stats);
         detail.put("results", results);
         detail.put("questions", questions);
         return detail;
+    }
+
+    /**
+     * Lưu cài đặt đề + tên / thời gian làm bài (bảng exams) trong một transaction. Hạn nộp hiển thị ở trang chủ
+     * học sinh (teacher_assignments.deadline) cập nhật theo thời điểm đóng đề nếu có.
+     *
+     * @return false nếu không có đề
+     */
+    public static boolean updateExam(int examId, String title, int durationMinutes, ExamSettingsStore.Settings settings)
+            throws SQLException {
+        try (Connection conn = DatabaseManager.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "UPDATE exams SET title = ?, duration_minutes = ? WHERE id = ?")) {
+                    ps.setString(1, title);
+                    ps.setInt(2, durationMinutes);
+                    ps.setInt(3, examId);
+                    if (ps.executeUpdate() == 0) {
+                        conn.rollback();
+                        return false;
+                    }
+                }
+                String deadline = ExamSettingsStore.shortLabel(settings.closeAt());
+                try (PreparedStatement ps = conn.prepareStatement(deadline == null
+                        ? "UPDATE teacher_assignments SET title = ?, duration_minutes = ? WHERE exam_id = ?"
+                        : "UPDATE teacher_assignments SET title = ?, duration_minutes = ?, deadline = ? WHERE exam_id = ?")) {
+                    ps.setString(1, title);
+                    ps.setInt(2, durationMinutes);
+                    if (deadline == null) {
+                        ps.setInt(3, examId);
+                    } else {
+                        ps.setString(3, deadline);
+                        ps.setInt(4, examId);
+                    }
+                    ps.executeUpdate();
+                }
+                ExamSettingsStore.save(conn, settings);
+                conn.commit();
+                return true;
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * Nhân bản một đề (đề giáo viên hoặc bài của vòng) thành đề giáo viên mới, ĐANG ẨN để giáo viên chỉnh rồi mới
+     * mở cho học sinh. Ảnh / audio được sao thành file mới để xoá đề này không ảnh hưởng đề kia.
+     *
+     * @return id đề mới, hoặc null nếu không có đề gốc
+     */
+    public static Integer duplicateExam(int examId, int teacherId) throws SQLException {
+        Map<String, Object> source = null;
+        for (Map<String, Object> e : InMemoryStore.listExams()) {
+            if (((Integer) e.get("id")) == examId) {
+                source = e;
+                break;
+            }
+        }
+        if (source == null) return null;
+
+        List<DraftQuestion> drafts = new ArrayList<>();
+        try (Connection conn = DatabaseManager.getConnection()) {
+            for (QuestionDto q : InMemoryStore.getQuestionsForExam(examId)) {
+                DraftQuestion d = new DraftQuestion();
+                d.setContent(q.getContent());
+                List<String> choices = new ArrayList<>();
+                int correct = 0;
+                for (int i = 0; i < q.getChoices().size(); i++) {
+                    ChoiceDto c = q.getChoices().get(i);
+                    choices.add(c.getContent());
+                    if (q.getCorrectChoiceId() != null && q.getCorrectChoiceId() == c.getId()) correct = i;
+                }
+                d.setChoices(choices);
+                d.setCorrectIndex(correct);
+                d.setExplanation(q.getExplanation());
+                d.setImageUrl(copyMedia(conn, q.getImageUrl()));
+                d.setAudioUrl(copyMedia(conn, q.getAudioUrl()));
+                drafts.add(d);
+            }
+        }
+        String title = (String) source.get("title");
+        title = title.length() > 170 ? title.substring(0, 170) : title;
+        String deadline = LocalDate.now(ExamSettingsStore.VN).plusDays(7).format(DateTimeFormatter.ofPattern("dd/MM"));
+        Map<String, Object> created = InMemoryStore.createTeacherExam(teacherId, (Integer) source.get("roundId"),
+                title + " (bản sao)", (Integer) source.get("durationMinutes"), deadline, drafts);
+        int newId = (Integer) created.get("examId");
+
+        // Bản sao: đang ẩn, không sao lịch mở/đóng; chính sách phụ thuộc lịch đổi về "ngay sau khi nộp"
+        ExamSettingsStore.Settings src = ExamSettingsStore.get(examId);
+        String score = ExamSettingsStore.SCORE_AFTER_CLOSE.equals(src.scorePolicy())
+                ? ExamSettingsStore.SCORE_IMMEDIATE : src.scorePolicy();
+        String review = ExamSettingsStore.REVIEW_AFTER_CLOSE.equals(src.reviewPolicy())
+                || ExamSettingsStore.REVIEW_AFTER_TIME.equals(src.reviewPolicy())
+                ? ExamSettingsStore.REVIEW_IMMEDIATE : src.reviewPolicy();
+        ExamSettingsStore.Settings copy = new ExamSettingsStore.Settings(newId, false, null, null, src.maxAttempts(),
+                score, review, null, src.shuffleQuestions(), src.shuffleChoices(), src.allowPractice());
+        try (Connection conn = DatabaseManager.getConnection()) {
+            ExamSettingsStore.save(conn, copy);
+        }
+        return newId;
+    }
+
+    /** "media:12" → sao file thành dòng mới, trả "media:<id mới>". Giá trị khác (emoji / audio mẫu) giữ nguyên. */
+    private static String copyMedia(Connection conn, String ref) throws SQLException {
+        Integer id = MediaStore.parseRef(ref);
+        if (id == null) return ref;
+        try (PreparedStatement ps = conn.prepareStatement(
+                "INSERT INTO question_media (kind, mime_type, file_name, size_bytes, data, uploaded_by)"
+                        + " SELECT kind, mime_type, file_name, size_bytes, data, uploaded_by FROM question_media WHERE id = ?",
+                Statement.RETURN_GENERATED_KEYS)) {
+            ps.setInt(1, id);
+            if (ps.executeUpdate() == 0) return null;
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                return keys.next() ? MediaStore.toRef(keys.getInt(1)) : null;
+            }
+        }
+    }
+
+    /**
+     * "Cho làm lại": xoá bài làm của học sinh trong đề này (kèm đáp án đã chọn — ON DELETE CASCADE).
+     *
+     * @return false nếu bài làm không thuộc đề
+     */
+    public static boolean deleteAttempt(int examId, int attemptId) throws SQLException {
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement("DELETE FROM attempts WHERE id = ? AND exam_id = ?")) {
+            ps.setInt(1, attemptId);
+            ps.setInt(2, examId);
+            return ps.executeUpdate() > 0;
+        }
     }
 
     private static Map<String, Object> resultRow(ResultSet rs) throws SQLException {

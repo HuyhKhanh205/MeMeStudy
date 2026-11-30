@@ -51,6 +51,7 @@ public class RoundResource {
     public Response startAttempt(
             @PathParam("roundId") int roundId,
             @QueryParam("examId") Integer examId,
+            @QueryParam("mode") String mode,
             @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader
     ) {
         UserDto user = InMemoryStore.findUserById(JwtUtil.requireUserId(authHeader));
@@ -68,7 +69,8 @@ public class RoundResource {
         }
         // Kiểm tra theo tiến độ RIÊNG của học sinh (giống app), không theo cột status chung của bảng rounds.
         // Trước đây dùng trạng thái chung nên có bài app cho làm nhưng tới lúc nộp lại bị báo "chưa mở".
-        String denied = InMemoryStore.checkCanStartExam(user.getId(), round, examId);
+        String attemptMode = "practice".equalsIgnoreCase(mode) ? "practice" : "exam";
+        String denied = InMemoryStore.checkCanStartExam(user.getId(), round, examId, attemptMode);
         if (denied != null) {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity(ApiResponse.error(denied))
@@ -76,6 +78,7 @@ public class RoundResource {
         }
 
         AttemptDto attempt = InMemoryStore.createAttempt(user.getId(), round, examId);
+        attempt.setMode(attemptMode);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("id", attempt.getId());
@@ -85,6 +88,7 @@ public class RoundResource {
         payload.put("roundTitle", attempt.getRoundTitle());
         payload.put("examTitle", attempt.getExamTitle());
         payload.put("status", attempt.getStatus());
+        payload.put("mode", attemptMode);
         payload.put("startedAt", attempt.getStartedAt());
         payload.put("expiresAt", attempt.getExpiresAt());
         payload.put("questions", attempt.getQuestions());

@@ -5,6 +5,7 @@ import com.memestudy.backend.model.ApiResponse;
 import com.memestudy.backend.model.QuestionDto;
 import com.memestudy.backend.security.JwtUtil;
 import com.memestudy.backend.store.InMemoryStore;
+import com.memestudy.backend.store.StudentView;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
@@ -64,7 +65,8 @@ public class AiResource {
     @Path("/explain")
     public Response explain(ExplainRequest body, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         // Gọi AI tốn phí → bắt buộc đăng nhập.
-        if (JwtUtil.parseUserIdFromHeader(authHeader) == null) {
+        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
+        if (userId == null) {
             return Response.status(Response.Status.UNAUTHORIZED)
                     .entity(ApiResponse.error("Vui lòng đăng nhập để dùng trợ lý AI."))
                     .build();
@@ -79,6 +81,13 @@ public class AiResource {
         if (question == null) {
             return Response.status(Response.Status.NOT_FOUND)
                     .entity(ApiResponse.error("Không tìm thấy câu hỏi."))
+                    .build();
+        }
+
+        // Lời giải của AI lộ đáp án → chỉ cho câu thuộc đề học sinh đã nộp và đã tới lúc xem lại
+        if (!StudentView.canReviewQuestion(userId, question.getId())) {
+            return Response.status(Response.Status.FORBIDDEN)
+                    .entity(ApiResponse.error("Chưa đến lúc xem lại bài này nên Cú AI chưa giải thích được."))
                     .build();
         }
 

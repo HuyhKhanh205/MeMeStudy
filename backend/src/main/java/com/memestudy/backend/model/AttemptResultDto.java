@@ -21,6 +21,13 @@ public class AttemptResultDto {
     private Integer durationSeconds;
     private String mode;
     private List<QuestionReviewItem> review;
+    /** true = giáo viên chưa cho xem điểm: score / correctCount / review đã bị che (không phải điểm thật). */
+    private Boolean scoreHidden;
+    /** true = có điểm nhưng chưa được xem lại bài (đáp án, lời giải). */
+    private Boolean reviewHidden;
+    /** ISO-8601: lúc được xem điểm / xem lại; null = không bao giờ (hoặc đã được xem). */
+    private String scoreAvailableAt;
+    private String reviewAvailableAt;
 
     public static class QuestionReviewItem {
         private int questionId;
@@ -239,5 +246,26 @@ public class AttemptResultDto {
 
     public void setReview(List<QuestionReviewItem> review) {
         this.review = review;
+    }
+
+    public Boolean getScoreHidden() { return scoreHidden; }
+    public void setScoreHidden(Boolean v) { scoreHidden = v; }
+    public Boolean getReviewHidden() { return reviewHidden; }
+    public void setReviewHidden(Boolean v) { reviewHidden = v; }
+    public String getScoreAvailableAt() { return scoreAvailableAt; }
+    public void setScoreAvailableAt(String v) { scoreAvailableAt = v; }
+    public String getReviewAvailableAt() { return reviewAvailableAt; }
+    public void setReviewAvailableAt(String v) { reviewAvailableAt = v; }
+
+    /** Bản sao nông (để che điểm / bài xem lại mà không sửa bản gốc đang lưu trong bộ nhớ). */
+    public AttemptResultDto copy() {
+        AttemptResultDto c = new AttemptResultDto(attemptId, userId, seasonId, roundId, examId, roundTitle, examTitle,
+                examOrder, score, correctCount, totalQuestions, submittedAt, durationSeconds, mode, review);
+        c.setId(id);
+        c.scoreHidden = scoreHidden;
+        c.reviewHidden = reviewHidden;
+        c.scoreAvailableAt = scoreAvailableAt;
+        c.reviewAvailableAt = reviewAvailableAt;
+        return c;
     }
 }

@@ -15,6 +15,8 @@ public class AttemptDto {
     private String startedAt;
     private String expiresAt;
     private List<QuestionDto> questions;
+    /** "exam" (chính thức) hoặc "practice" (ôn tập) — chốt lúc bắt đầu, không tin giá trị gửi lúc nộp. */
+    private String mode = "exam";
 
     public AttemptDto() {
     }
@@ -141,5 +143,13 @@ public class AttemptDto {
 
     public void setQuestions(List<QuestionDto> questions) {
         this.questions = questions;
+    }
+
+    public String getMode() {
+        return mode;
+    }
+
+    public void setMode(String mode) {
+        this.mode = mode;
     }
 }

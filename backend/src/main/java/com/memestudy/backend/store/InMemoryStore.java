@@ -580,10 +580,51 @@ public class InMemoryStore {
      * Trả về null nếu được phép, ngược lại là câu báo lỗi.
      */
     public static String checkCanStartExam(int userId, RoundDto round, Integer examId) {
-        boolean doneBefore = examId != null && getResultsForUser(userId).stream()
-                .anyMatch(a -> examId.equals(a.getExamId()));
-        if (doneBefore || isTeacherAssignedExam(examId)) {
-            return null; // ôn lại bài đã làm, hoặc đề giáo viên đã giao (giao là để học sinh làm ngay)
+        return checkCanStartExam(userId, round, examId, "exam");
+    }
+
+    /**
+     * Học sinh có được bắt đầu bài {@code examId} không. Trả null nếu được, ngược lại là câu báo lỗi.
+     * <ul>
+     *   <li><b>Chính thức</b> (mode = exam): đề phải đang hiện, trong khung giờ mở, chưa dùng hết số lần làm;
+     *       đề giáo viên giao làm được ngay, bài của vòng theo tiến độ riêng của học sinh.</li>
+     *   <li><b>Ôn tập</b> (mode = practice): giáo viên phải cho ôn tập; nếu đã làm chính thức thì phải tới lúc được
+     *       xem lại bài (ôn tập lộ đáp án); đề giáo viên giao phải làm chính thức trước.</li>
+     * </ul>
+     */
+    public static String checkCanStartExam(int userId, RoundDto round, Integer examId, String mode) {
+        boolean practice = "practice".equalsIgnoreCase(mode);
+        long now = System.currentTimeMillis();
+        ExamSettingsStore.Settings st = examId == null
+                ? ExamSettingsStore.Settings.defaults(0) : ExamSettingsStore.get(examId);
+        long official = examId == null ? 0 : getResultsForUser(userId).stream()
+                .filter(a -> examId.equals(a.getExamId()) && !"practice".equalsIgnoreCase(a.getMode()))
+                .count();
+        boolean assigned = isTeacherAssignedExam(examId);
+
+        if (practice) {
+            if (!st.allowPractice()) return "Giáo viên không cho ôn tập đề này.";
+            if (official > 0) {
+                if (st.reviewVisible(now)) return null;
+                Long at = st.reviewAvailableAt();
+                return at == null ? "Đề này không cho xem lại / ôn tập."
+                        : "Đề được ôn tập từ " + ExamSettingsStore.label(at) + ".";
+            }
+            if (assigned && !st.visible()) return "Đề này chưa được giáo viên mở.";
+            if (isUploadedExam(examId)) return "Hãy làm bài chính thức trước khi ôn tập.";
+        } else {
+            if (!st.visible()) return "Đề này chưa được giáo viên mở.";
+            if (st.openAt() != null && now < st.openAt()) {
+                return "Đề mở lúc " + ExamSettingsStore.label(st.openAt()) + ".";
+            }
+            if (st.closeAt() != null && now >= st.closeAt()) {
+                return "Đề đã đóng lúc " + ExamSettingsStore.label(st.closeAt()) + ".";
+            }
+            if (official >= st.maxAttempts()) {
+                return st.maxAttempts() == 1 ? "Bạn đã làm bài này rồi."
+                        : "Bạn đã làm đủ " + st.maxAttempts() + " lần cho phép.";
+            }
+            if (assigned) return null; // đề giáo viên giao: làm ngay, không phụ thuộc tiến độ vòng
         }
         for (RoundDto r : getRoundsForUser(userId)) {
             if (r.getId() == round.getId()) {
@@ -594,6 +635,21 @@ public class InMemoryStore {
         }
         // Vòng của đợt đã kết thúc mà chưa từng làm bài này
         return "Đợt thi của vòng này đã kết thúc.";
+    }
+
+    /** Đề do giáo viên tạo (exam_order = 0). */
+    private static boolean isUploadedExam(Integer examId) {
+        if (examId == null || !DatabaseManager.isMariaDbAvailable()) return false;
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement("SELECT 1 FROM exams WHERE id = ? AND exam_order = 0")) {
+            ps.setInt(1, examId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (Exception e) {
+            DatabaseManager.failIfProduction(e);
+            return false;
+        }
     }
 
     public static List<QuestionDto> getQuestions() {
@@ -643,7 +699,11 @@ public class InMemoryStore {
     }
 
     public static List<QuestionDto> getQuestionsForExam(int examId) {
-        List<QuestionDto> all = getQuestions();
+        return questionsForExam(getQuestions(), examId);
+    }
+
+    /** Như getQuestionsForExam nhưng lọc trên danh sách câu hỏi đã có (tránh đọc DB nhiều lần). */
+    public static List<QuestionDto> questionsForExam(List<QuestionDto> all, int examId) {
         List<QuestionDto> match = new ArrayList<>();
         for (QuestionDto q : all) {
             if (q.getExamId() != null && q.getExamId() == examId) {
@@ -1001,7 +1061,12 @@ public class InMemoryStore {
         }
         // Bài mẫu của vòng chưa có câu riêng → học sinh nhận câu của bài cùng thứ tự (getQuestionsForExam);
         // hiển thị đúng số câu học sinh thực sự làm thay vì "0 câu".
+        Map<Integer, ExamSettingsStore.Settings> allSettings = ExamSettingsStore.all();
+        long now = System.currentTimeMillis();
         for (Map<String, Object> ex : list) {
+            ExamSettingsStore.Settings st = ExamSettingsStore.of(allSettings, (Integer) ex.get("id"));
+            ex.put("settings", st.toMap());
+            ex.put("status", st.status(now)); // HIDDEN / SCHEDULED / OPEN / CLOSED
             if ((Integer) ex.get("questionCount") == 0 && (Integer) ex.get("order") > 0) {
                 ex.put("questionCount", getQuestionsForExam((Integer) ex.get("id")).size());
             }
@@ -1188,14 +1253,45 @@ public class InMemoryStore {
 
         List<RoundDto> userRounds = getRoundsForUser(user.getId());
 
+        // Áp dụng cài đặt đề của giáo viên
+        long now = System.currentTimeMillis();
+        Map<Integer, ExamSettingsStore.Settings> settings = ExamSettingsStore.all();
+        List<AttemptResultDto> myAttempts = getResultsForUser(user.getId());
+        Map<Integer, Integer> officialCount = new java.util.HashMap<>();
+        Set<Integer> attemptedExams = new java.util.HashSet<>();
+        for (AttemptResultDto a : myAttempts) {
+            if (a.getExamId() == null) continue;
+            attemptedExams.add(a.getExamId());
+            if (!"practice".equalsIgnoreCase(a.getMode())) officialCount.merge(a.getExamId(), 1, Integer::sum);
+        }
+        List<Integer> allExamIds = new ArrayList<>();
+        List<Map<String, Object>> visibleExams = new ArrayList<>();
+        for (Map<String, Object> ex : examsList) {
+            int id = (Integer) ex.get("id");
+            allExamIds.add(id);
+            ExamSettingsStore.Settings st = ExamSettingsStore.of(settings, id);
+            if (!st.visible() && !attemptedExams.contains(id)) continue; // đề ẩn: học sinh không thấy
+            ex.putAll(StudentView.examInfo(st, officialCount.getOrDefault(id, 0), now));
+            visibleExams.add(ex);
+        }
+        List<Map<String, Object>> visibleAssignments = new ArrayList<>();
+        for (Map<String, Object> ta : assignmentsList) {
+            int id = (Integer) ta.get("examId");
+            ExamSettingsStore.Settings st = ExamSettingsStore.of(settings, id);
+            if (!st.visible()) continue; // đề ẩn: bỏ khỏi "đề giáo viên giao" (bài đã làm vẫn còn ở Lịch sử)
+            ta.putAll(StudentView.examInfo(st, officialCount.getOrDefault(id, 0), now));
+            ta.remove("score"); // điểm mẫu tĩnh trong bảng — app lấy điểm thật từ attempts (đã che nếu chưa công bố)
+            visibleAssignments.add(ta);
+        }
+
         payload.put("databaseConnected", DatabaseManager.isMariaDbAvailable());
         payload.put("student", studentMap);
         payload.put("seasons", seasonsList);
         payload.put("rounds", userRounds);
-        payload.put("exams", examsList);
-        payload.put("questions", getQuestions());
-        payload.put("attempts", getResultsForUser(user.getId()));
-        payload.put("teacherAssignments", assignmentsList);
+        payload.put("exams", visibleExams);
+        payload.put("questions", StudentView.questionsFor(user.getId(), allExamIds));
+        payload.put("attempts", StudentView.maskAll(myAttempts));
+        payload.put("teacherAssignments", visibleAssignments);
         return payload;
     }
 }

@@ -6,7 +6,9 @@ import com.memestudy.backend.model.AttemptResultDto;
 import com.memestudy.backend.model.QuestionDto;
 import com.memestudy.backend.model.SubmitRequestDto;
 import com.memestudy.backend.security.JwtUtil;
+import com.memestudy.backend.store.ExamSettingsStore;
 import com.memestudy.backend.store.InMemoryStore;
+import com.memestudy.backend.store.StudentView;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
@@ -34,7 +36,7 @@ public class AttemptResource {
     @GET
     public Response getMyResults(@HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         int userId = JwtUtil.requireUserId(authHeader);
-        List<AttemptResultDto> results = InMemoryStore.getResultsForUser(userId);
+        List<AttemptResultDto> results = StudentView.maskAll(InMemoryStore.getResultsForUser(userId));
         return Response.ok(ApiResponse.ok(results)).build();
     }
 
@@ -96,7 +98,8 @@ public class AttemptResource {
         int score = (int) Math.round(correctCount * 100.0 / totalQuestions);
         String submittedAt = Instant.now().toString();
         Integer durationSecs = body != null && body.getDurationSeconds() != null ? body.getDurationSeconds() : 420;
-        String mode = body != null && body.getMode() != null ? body.getMode() : "exam";
+        // Chế độ lấy từ lúc bắt đầu (máy chủ đã kiểm tra quyền), không tin giá trị app gửi lúc nộp
+        String mode = attempt.getMode() != null ? attempt.getMode() : "exam";
 
         AttemptResultDto result = new AttemptResultDto(
                 attempt.getId(),
@@ -117,7 +120,10 @@ public class AttemptResource {
         );
 
         InMemoryStore.addResultForUser(attempt.getUserId(), result);
-        return Response.ok(ApiResponse.ok(result)).build();
+        // Trả về theo cài đặt đề: chưa tới lúc xem điểm / xem lại thì che (bài vẫn được lưu đầy đủ)
+        AttemptResultDto visible = StudentView.mask(result,
+                ExamSettingsStore.get(attempt.getExamId()), System.currentTimeMillis());
+        return Response.ok(ApiResponse.ok(visible)).build();
     }
 
     @GET
@@ -139,6 +145,17 @@ public class AttemptResource {
         if (found == null) {
             return Response.status(Response.Status.NOT_FOUND)
                     .entity(ApiResponse.error("Không tìm thấy kết quả lượt thi."))
+                    .build();
+        }
+
+        // Xem lại bài (đáp án đúng, lời giải) chỉ khi cài đặt đề cho phép
+        ExamSettingsStore.Settings st = ExamSettingsStore.get(found.getExamId() != null ? found.getExamId() : 0);
+        if (!st.reviewVisible(System.currentTimeMillis())) {
+            Long at = st.reviewAvailableAt();
+            return Response.status(Response.Status.FORBIDDEN)
+                    .entity(ApiResponse.error(at == null
+                            ? "Giáo viên không cho xem lại bài này."
+                            : "Bài được xem lại từ " + ExamSettingsStore.label(at) + "."))
                     .build();
         }
 
