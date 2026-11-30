@@ -1,7 +1,7 @@
 # Rà soát chức năng chưa hoàn thiện & kế hoạch deploy — MeMeStudy
 
 > Ngày rà soát: 26/11/2026 · Nhánh `Khanh-AI-Gemini-TaiDe` (commit `b41e312`) · Người rà: Khánh (có AI hỗ trợ)
-> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2). **Đã có `Dockerfile` + `eas.json`** (mục 3.3, chạy thử ở mục 3.7). **Cập nhật 30/11: đã sửa nốt L6, L7 và dọn dẹp mục 2.4** (kết quả ở mục 2.5); **sửa thêm lỗ hổng phân quyền** (mục 2.6); **sửa lỗi nộp bài + thêm ảnh/audio cho câu hỏi** (mục 2.7).
+> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2). **Đã có `Dockerfile` + `eas.json`** (mục 3.3, chạy thử ở mục 3.7). **Cập nhật 30/11: đã sửa nốt L6, L7 và dọn dẹp mục 2.4** (kết quả ở mục 2.5); **sửa thêm lỗ hổng phân quyền** (mục 2.6); **sửa lỗi nộp bài + thêm ảnh/audio cho câu hỏi** (mục 2.7); **giao diện giáo viên tối giản + bảng điểm học sinh** (mục 2.8).
 > Đi kèm: [bao-cao-tien-do.md](bao-cao-tien-do.md) · [ke-hoach-tong-the.md](ke-hoach-tong-the.md) · [ai-basic.md](ai-basic.md)
 
 ## 1. Tóm tắt
@@ -72,7 +72,7 @@ Còn lưu ý:
 | C1 | **Build & phân phối qua internet** (bắt buộc) | 🔴 | Chưa có gì | Xem mục 3. |
 | C2 | **Chạy trên thiết bị thật** (bắt buộc) | 🔴 | Mới chạy web | Chạy Expo Go trên điện thoại (cùng Wi-Fi, dùng IP LAN), sau đó cài APK từ EAS. Chụp ảnh/quay video: dọc, ngang, tablet nếu có. |
 | C3 | Admin thêm/sửa/xoá câu hỏi & vòng thi (FE-4) | 🟠 | Chỉ xem; tạo đề chỉ qua tải file bằng Gemini | Tận dụng trình sửa bản nháp của `ExamImportScreen`: thêm nút **"Soạn đề thủ công"** mở cùng màn với bản nháp rỗng (không gọi Gemini), và **"Sửa đề"** cho đề giáo viên (`PUT /exams/{id}`). Phần này đủ cho yêu cầu CRUD và tái dùng code có sẵn, không cần làm CRUD cho đề vòng thi gốc. |
-| C4 | Giáo viên xem kết quả học sinh làm đề mình giao | 🟢 | Dashboard chỉ có số câu hỏi/vòng | `GET /exams/{id}/results` (danh sách học sinh, điểm, thời gian) cùng một màn danh sách. |
+| C4 ✅ | Giáo viên xem kết quả học sinh làm đề mình giao | 🟢 | **Đã làm 30/11** (mục 2.8) | `GET /exams/{id}` (bảng điểm, câu hỏi) + màn Chi tiết đề; `GET /teacher/overview` cho màn Tổng quan. |
 | C5 | README | 🟠 | Vẫn mô tả Node/Express và `frontend/user`, `frontend/admin` | Viết lại: kiến trúc, cách chạy FE/BE/DB, biến môi trường, tài khoản demo, link APK/web, ảnh chụp. |
 
 ### 2.4. Dọn dẹp (🟢)
@@ -188,6 +188,44 @@ Kết quả kiểm tra:
   - Đề thử đã xoá, database về như cũ.
 - `tsc` / lint sạch, `expo-doctor` 21/21, `expo export --platform android` build được.
 - **Chưa thử:** trên điện thoại thật (chọn ảnh từ thư viện, phát audio qua loa), build lại Docker image (Docker Desktop đang tắt).
+
+### 2.8. Giao diện giáo viên tối giản (30/11/2026)
+
+**Điều hướng:** `navigation/TeacherNavigator.tsx` thay cho `AdminStack` cũ.
+- 4 tab dưới, icon Ionicons nét mảnh: **Tổng quan**, **Đề thi**, **Câu hỏi**, **Tài khoản**.
+- Màn **Soạn đề mới** và **Chi tiết đề** mở đè lên tab. Tạo đề xong thì mở thẳng chi tiết đề vừa tạo.
+
+**Phong cách:** khác hẳn giao diện "game" của học sinh.
+- Nền xám rất nhạt, khung trắng viền mảnh, một màu nhấn (indigo), không emoji / animation.
+- Điểm tô màu theo mức: ≥ 80 xanh, ≥ 50 vàng, còn lại đỏ.
+- Nội dung tối đa 960px, canh giữa: điện thoại xếp 2×2 ô số liệu, máy tính 4 ô một hàng.
+- Bộ component dùng chung ở `components/teacher/ui.tsx` (Page, StatTile, RowGroup / Row, Badge, ScoreBadge, Segmented, SearchBox, EmptyState…) và `components/teacher/QuestionPreview.tsx`.
+
+**Các màn:**
+- **Tổng quan:** lời chào, nút "Soạn đề mới", 4 số liệu, 8 bài nộp gần đây (chạm để mở đề).
+- **Đề thi:** lọc Đề giáo viên giao / Bài của vòng thi, tìm kiếm; mỗi đề hiện số câu, thời gian, hạn, số bài nộp và điểm trung bình.
+- **Chi tiết đề:**
+  - 4 số liệu; tab **Kết quả** (xếp hạng học sinh: điểm, số câu đúng, thời gian làm, lúc nộp) và tab **Câu hỏi** (ảnh, audio, đáp án đúng, lời giải);
+  - "Xoá đề này" dạng chữ đỏ nhỏ, có hộp xác nhận.
+- **Câu hỏi:** tìm theo nội dung / đáp án / tên đề, lọc Chữ / Hình / Nghe, chạm để mở đầy đủ.
+- **Tài khoản:** thông tin, đổi mật khẩu (kiểm tra độ dài và nhập lại), đăng xuất có xác nhận.
+
+**Backend:**
+- `GET /teacher/overview`, `GET /exams/{id}` (`TeacherStore`); `GET /exams` có thêm `submissionCount`, `averageScore`.
+- Chỉ tính bài làm chính thức của học sinh (bỏ lượt ôn tập, bỏ tài khoản giáo viên).
+- Các bài mẫu của vòng chưa có câu riêng: hiện đúng số câu học sinh thực sự làm (10) thay vì "0 câu".
+
+**Kiểm tra:**
+- **API:** đúng số liệu; học sinh → 403, không token → 401, đề không có → 404.
+- **Bộ kiểm tra cũ vẫn đạt:** 20 + 20 + 21 + 9 trường hợp.
+- **App web (backend thật), khổ 390px và 1280px:**
+  - duyệt đủ 4 tab, lọc và tìm đề / câu hỏi;
+  - chi tiết đề 9001: bảng điểm và 5 câu hỏi;
+  - đổi mật khẩu báo lỗi khi nhập lại không khớp (không đổi thật);
+  - đăng xuất: hộp xác nhận, bấm Hủy thì ở lại;
+  - soạn tay một đề thử → tự mở chi tiết đề → xoá đề (đề thử đã xoá; đề 9001 và bài làm của giáo viên không bị đụng tới).
+- `tsc` / lint sạch.
+- **Chưa thử:** trên điện thoại thật.
 
 ## 3. Kế hoạch deploy
 

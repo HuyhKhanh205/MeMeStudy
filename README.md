@@ -31,8 +31,11 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
 - Lịch sử bài làm.
 - Hồ sơ cá nhân: sửa thông tin, đổi mật khẩu.
 
-**Giáo viên / Quản trị**
-- Dashboard thống kê, danh sách câu hỏi, danh sách đề và vòng thi.
+**Giáo viên / Quản trị**: giao diện tối giản (nền trắng, icon nét mảnh), 4 tab ở dưới:
+- **Tổng quan:** số học sinh, số đề đã giao, số bài đã nộp, điểm trung bình, các bài nộp gần đây.
+- **Đề thi:** lọc "Đề giáo viên giao" / "Bài của vòng thi" và tìm kiếm. Chạm vào đề để mở **Chi tiết đề**: số liệu (trung bình, cao nhất, thấp nhất), **bảng điểm từng học sinh** (điểm, số câu đúng, thời gian làm, lúc nộp), xem trước câu hỏi (kèm ảnh, audio, đáp án đúng, lời giải) và xoá đề do giáo viên tạo.
+- **Câu hỏi:** ngân hàng câu hỏi, tìm theo nội dung / đáp án / tên đề, lọc theo dạng Chữ / Hình / Nghe, chạm để xem đầy đủ.
+- **Tài khoản:** thông tin, đổi mật khẩu, đăng xuất.
 - **Soạn đề kiểm tra**, theo một trong hai cách:
   - tải file PDF, Word (`.docx`), ảnh chụp đề hoặc `.txt` lên để Gemini tách thành câu hỏi trắc nghiệm;
   - **soạn thủ công** từ đầu.
@@ -64,9 +67,9 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
 MeMeStudy/
 ├── frontend/                 # App Expo (Android, iOS, web)
 │   ├── src/
-│   │   ├── screens/          # auth/ (Đăng nhập, Đăng ký) · user/ (Học sinh) · admin/ (Giáo viên)
-│   │   ├── components/       # Component dùng chung, game/ (giao diện Style A), motion.tsx (animation)
-│   │   ├── navigation/       # RootNavigator chọn AuthStack / UserTabs / AdminStack theo vai trò
+│   │   ├── screens/          # auth/ (Đăng nhập, Đăng ký) · user/ (Học sinh) · admin/ (Giáo viên: 4 tab + Soạn đề, Chi tiết đề)
+│   │   ├── components/       # Component dùng chung, game/ (giao diện học sinh Style A), teacher/ (giao diện giáo viên tối giản), motion.tsx
+│   │   ├── navigation/       # RootNavigator chọn AuthStack / UserTabs / TeacherNavigator theo vai trò
 │   │   ├── services/         # Gọi API bằng axios (http.ts); mock/ = dữ liệu giả
 │   │   ├── store/            # Redux Toolkit + RTK Query (api.ts)
 │   │   ├── hooks/ types/ theme/ utils/
@@ -167,8 +170,8 @@ Mật khẩu cả 3 tài khoản là `123456`. Backend tự đặt lại mật k
 | Vai trò | Tên đăng nhập | Vào màn |
 | --- | --- | --- |
 | Học sinh | `user` | Trang chủ, Vòng thi, Lịch sử, Cá nhân |
-| Giáo viên | `teacher` | Quản trị, Tải đề lên (AI) |
-| Quản trị | `admin` | Quản trị |
+| Giáo viên | `teacher` | Tổng quan, Đề thi (bảng điểm học sinh), Câu hỏi, Tài khoản, Soạn đề |
+| Quản trị | `admin` | Giống giáo viên |
 
 ## Biến môi trường
 
@@ -213,7 +216,9 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | GET | `/questions` | Danh sách câu hỏi (giáo viên) |
 | GET | `/ai/status` | AI đã bật chưa |
 | POST | `/ai/explain` | Cú AI giải thích câu sai |
-| GET / POST | `/exams` | Danh sách đề / tạo đề (giáo viên); câu hỏi có thể kèm `imageUrl` / `audioUrl` dạng `media:<id>` |
+| GET / POST | `/exams` | Danh sách đề (kèm số bài nộp, điểm trung bình) / tạo đề (giáo viên); câu hỏi có thể kèm `imageUrl` / `audioUrl` dạng `media:<id>` |
+| GET | `/exams/{id}` | Chi tiết đề cho giáo viên: số liệu, bảng điểm học sinh, câu hỏi kèm đáp án |
+| GET | `/teacher/overview` | Số liệu màn Tổng quan của giáo viên |
 | POST | `/media` | Giáo viên tải ảnh (≤ 3 MB) / audio (≤ 10 MB) dạng base64 → `{ url: "media:<id>" }`. Backend nhận dạng loại file theo nội dung |
 | GET | `/media/{id}` | Trả file ảnh / audio (không cần token, hỗ trợ `Range` để tua audio) |
 | POST | `/exams/import` | Gửi file đề (base64), AI tách câu hỏi, trả bản nháp |
