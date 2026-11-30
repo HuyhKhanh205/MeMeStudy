@@ -34,4 +34,5 @@ export type TeacherStackParamList = {
   Tabs: NavigatorScreenParams<TeacherTabParamList>;
   ExamImport: undefined;
   ExamDetail: { examId: number; title?: string };
+  ExamSettings: { examId: number };
 };

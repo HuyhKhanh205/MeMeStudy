@@ -1,5 +1,12 @@
 import { ApiError } from '../types/api';
-import type { ExamDetail, SubmissionRow, TeacherOverview, TeacherQuestion } from '../types';
+import type {
+  ExamDetail,
+  ExamSettings,
+  ExamSettingsUpdate,
+  SubmissionRow,
+  TeacherOverview,
+  TeacherQuestion,
+} from '../types';
 import { config } from '../utils/config';
 import { examService } from './examService';
 import { http } from './http';
@@ -12,6 +19,23 @@ import {
 } from './mock/data';
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Chế độ mock: cài đặt đề giữ trong bộ nhớ (mặc định giống backend). */
+const DEFAULT_SETTINGS: ExamSettings = {
+  visible: true,
+  openAt: null,
+  closeAt: null,
+  maxAttempts: 1,
+  scorePolicy: 'IMMEDIATE',
+  reviewPolicy: 'IMMEDIATE',
+  reviewAt: null,
+  shuffleQuestions: false,
+  shuffleChoices: false,
+  allowPractice: true,
+};
+const mockSettings = new Map<number, ExamSettings>();
+export const mockSettingsOf = (examId: number): ExamSettings =>
+  mockSettings.get(examId) ?? DEFAULT_SETTINGS;
 
 /** Bài chính thức (không tính ôn tập) của tài khoản học sinh — giống điều kiện ở backend. */
 function studentExamAttempts(): ExamAttempt[] {
@@ -89,6 +113,7 @@ export const teacherService = {
       }));
     return {
       exam: { ...exam, submissionCount: results.length, averageScore: average(scores) },
+      settings: mockSettingsOf(examId),
       stats: {
         submissionCount: results.length,
         averageScore: average(scores),
@@ -98,5 +123,33 @@ export const teacherService = {
       results,
       questions,
     };
+  },
+
+  /** Lưu cài đặt đề (tên, thời gian, ẩn/hiện, lịch, số lần, xem điểm / xem lại, xáo trộn, ôn tập). */
+  async updateSettings(examId: number, body: ExamSettingsUpdate): Promise<ExamDetail> {
+    if (!config.useMock) return http.put<ExamDetail>(`/exams/${examId}/settings`, body);
+    await delay(200);
+    const exam = mockExams.find((e) => e.id === examId);
+    if (!exam) throw new ApiError('Không tìm thấy đề.', 404);
+    const { title, durationMinutes, ...settings } = body;
+    exam.title = title;
+    exam.durationMinutes = durationMinutes;
+    mockSettings.set(examId, settings);
+    return teacherService.examDetail(examId);
+  },
+
+  /** Nhân bản đề → đề mới đang ẩn. */
+  async duplicate(examId: number): Promise<{ examId: number }> {
+    if (!config.useMock) return http.post<{ examId: number }>(`/exams/${examId}/duplicate`);
+    throw new ApiError('Chế độ mock chưa hỗ trợ nhân bản đề.', 400);
+  },
+
+  /** Cho học sinh làm lại: xoá một bài làm của đề. */
+  async resetAttempt(examId: number, attemptId: number): Promise<void> {
+    if (!config.useMock) {
+      await http.delete<unknown>(`/exams/${examId}/attempts/${attemptId}`);
+      return;
+    }
+    throw new ApiError('Chế độ mock chưa hỗ trợ cho làm lại.', 400);
   },
 };

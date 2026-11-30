@@ -3,6 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import QuestionPreview from '../../components/teacher/QuestionPreview';
+import { StatusBadge } from '../../components/teacher/form';
 import {
   Badge,
   EmptyState,
@@ -21,20 +22,81 @@ import {
   teacherStyles,
 } from '../../components/teacher/ui';
 import type { TeacherStackParamList } from '../../navigation/types';
-import { queryErrorMessage, useDeleteExamMutation, useGetExamDetailQuery } from '../../store/api';
+import {
+  queryErrorMessage,
+  useDeleteExamMutation,
+  useDuplicateExamMutation,
+  useGetExamDetailQuery,
+  useResetAttemptMutation,
+  useUpdateExamSettingsMutation,
+} from '../../store/api';
+import type { ExamDetail, SubmissionRow } from '../../types';
 import { colors, spacing } from '../../theme';
 import { confirm, showAlert } from '../../utils/confirm';
 
 type Props = NativeStackScreenProps<TeacherStackParamList, 'ExamDetail'>;
 type Tab = 'results' | 'questions';
 
-/** Chi tiết đề: thông tin, số liệu, bảng điểm từng học sinh và xem trước câu hỏi. Đề giáo viên giao thì xoá được. */
+/** Tóm tắt cài đặt đáng chú ý dưới dạng nhãn nhỏ. */
+function settingBadges({ settings: s, exam }: ExamDetail): string[] {
+  const out: string[] = [];
+  const t = (iso: string | null) => (iso ? formatDateTime(iso) : '');
+  if (exam.source === 'TEACHER') {
+    if (s.openAt) out.push(`Mở ${t(s.openAt)}`);
+    if (s.closeAt) out.push(`Đóng ${t(s.closeAt)}`);
+    if (s.maxAttempts > 1) out.push(`Tối đa ${s.maxAttempts} lần`);
+  }
+  if (s.scorePolicy === 'AFTER_CLOSE') out.push('Điểm: sau khi đóng');
+  if (s.scorePolicy === 'HIDDEN') out.push('Ẩn điểm');
+  if (s.reviewPolicy === 'NEVER') out.push('Không xem lại');
+  if (s.reviewPolicy === 'AFTER_CLOSE') out.push('Xem lại: sau khi đóng');
+  if (s.reviewPolicy === 'AFTER_TIME') out.push(`Xem lại từ ${t(s.reviewAt)}`);
+  if (s.shuffleQuestions || s.shuffleChoices) out.push('Xáo trộn');
+  if (!s.allowPractice) out.push('Không ôn tập');
+  return out;
+}
+
+function ActionButton({
+  icon,
+  label,
+  onPress,
+  primary,
+  disabled,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.action,
+        primary && styles.actionPrimary,
+        (pressed || disabled) && styles.dim,
+      ]}
+    >
+      <Ionicons name={icon} size={18} color={primary ? colors.white : colors.text} />
+      <Text style={[styles.actionText, primary && styles.actionTextPrimary]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Chi tiết đề: thông tin, cài đặt, số liệu, bảng điểm từng học sinh và xem trước câu hỏi. */
 export default function ExamDetailScreen({ route, navigation }: Props) {
   const { examId } = route.params;
   const { data, error, isLoading, isFetching, refetch } = useGetExamDetailQuery(examId, {
     refetchOnMountOrArgChange: true,
   });
   const [deleteExam, deleteState] = useDeleteExamMutation();
+  const [updateSettings, updateState] = useUpdateExamSettingsMutation();
+  const [duplicateExam, duplicateState] = useDuplicateExamMutation();
+  const [resetAttempt] = useResetAttemptMutation();
   const [tab, setTab] = useState<Tab>('results');
 
   if (isLoading) {
@@ -72,6 +134,51 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
 
   const info = [exam.roundTitle, `${questions.length} câu`, `${exam.durationMinutes} phút`];
   if (exam.deadline) info.push(`hạn ${exam.deadline}`);
+  const settings = data.settings;
+
+  /** Bật / tắt "Hiện với học sinh" ngay tại đây (giữ nguyên các cài đặt khác). */
+  const toggleVisible = async () => {
+    const result = await updateSettings({
+      examId: exam.id,
+      body: {
+        ...settings,
+        visible: !settings.visible,
+        title: exam.title,
+        durationMinutes: exam.durationMinutes,
+      },
+    });
+    if ('error' in result && result.error) {
+      void showAlert('Không đổi được', queryErrorMessage(result.error) ?? 'Có lỗi xảy ra.');
+    }
+  };
+
+  const duplicate = async () => {
+    const ok = await confirm(
+      'Nhân bản đề?',
+      'Tạo đề mới giống hệt (câu hỏi, ảnh, audio, cài đặt) ở trạng thái ẩn để bạn chỉnh rồi mới giao.',
+      { confirmText: 'Nhân bản' },
+    );
+    if (!ok) return;
+    const result = await duplicateExam(exam.id);
+    if ('data' in result && result.data) {
+      navigation.replace('ExamDetail', { examId: result.data.examId });
+    } else {
+      void showAlert('Không nhân bản được', queryErrorMessage(result.error) ?? 'Có lỗi xảy ra.');
+    }
+  };
+
+  const allowRetake = async (r: SubmissionRow) => {
+    const ok = await confirm(
+      'Cho làm lại?',
+      `Xoá bài làm ${r.score} điểm của ${r.studentName} (nộp ${formatDateTime(r.submittedAt)}). Học sinh sẽ làm lại được nếu đề còn mở. Không hoàn tác được.`,
+      { confirmText: 'Xoá bài, cho làm lại', destructive: true },
+    );
+    if (!ok) return;
+    const result = await resetAttempt({ examId: exam.id, attemptId: r.attemptId });
+    if ('error' in result && result.error) {
+      void showAlert('Không xoá được', queryErrorMessage(result.error) ?? 'Có lỗi xảy ra.');
+    }
+  };
 
   return (
     <Page onRefresh={refetch} refreshing={isFetching}>
@@ -82,6 +189,41 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
         />
         <Text style={teacherStyles.title}>{exam.title}</Text>
         <Text style={teacherStyles.muted}>{info.join(' · ')}</Text>
+        <View style={styles.badges}>
+          <StatusBadge status={exam.status} />
+          {settingBadges(data).map((b) => (
+            <Badge key={b} label={b} />
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.actions}>
+        <ActionButton
+          icon="settings-outline"
+          label="Cài đặt đề"
+          primary
+          onPress={() => navigation.navigate('ExamSettings', { examId: exam.id })}
+        />
+        {isTeacherExam ? (
+          <ActionButton
+            icon={settings.visible ? 'eye-off-outline' : 'eye-outline'}
+            label={
+              updateState.isLoading
+                ? 'Đang lưu…'
+                : settings.visible
+                  ? 'Ẩn với học sinh'
+                  : 'Hiện với học sinh'
+            }
+            onPress={() => void toggleVisible()}
+            disabled={updateState.isLoading}
+          />
+        ) : null}
+        <ActionButton
+          icon="copy-outline"
+          label={duplicateState.isLoading ? 'Đang nhân bản…' : 'Nhân bản'}
+          onPress={() => void duplicate()}
+          disabled={duplicateState.isLoading}
+        />
       </View>
 
       <StatGrid>
@@ -130,7 +272,20 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                trailing={<ScoreBadge score={r.score} />}
+                trailing={
+                  <View style={styles.trailing}>
+                    <ScoreBadge score={r.score} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Cho ${r.studentName} làm lại`}
+                      onPress={() => void allowRetake(r)}
+                      hitSlop={8}
+                      style={({ pressed }) => [styles.iconBtn, pressed && styles.dim]}
+                    >
+                      <Ionicons name="refresh" size={18} color={colors.textMuted} />
+                    </Pressable>
+                  </View>
+                }
                 accessibilityLabel={`Hạng ${i + 1}: ${r.studentName}, ${r.score} điểm, đúng ${r.correctCount} trên ${r.totalQuestions} câu`}
               />
             ))}
@@ -178,6 +333,51 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textMuted,
     textAlign: 'center',
+  },
+  badges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 4,
+  },
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  action: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    minHeight: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  actionPrimary: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  actionText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  actionTextPrimary: {
+    color: colors.white,
+  },
+  trailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   deleteBtn: {
     flexDirection: 'row',

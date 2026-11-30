@@ -27,8 +27,13 @@ type Props = CompositeScreenProps<
 
 type Filter = 'TEACHER' | 'ROUND';
 
+const STATUS_TEXT = { HIDDEN: 'Đang ẩn', SCHEDULED: 'Chờ mở', OPEN: 'Đang mở', CLOSED: 'Đã đóng' } as const;
+
 function examSubtitle(e: ExamSummary): string {
-  const parts = [e.roundTitle, `${e.questionCount} câu`, `${e.durationMinutes} phút`];
+  const parts: string[] = [];
+  // Bài của vòng luôn mở theo tiến độ → chỉ ghi trạng thái cho đề giáo viên giao
+  if (e.source === 'TEACHER' && e.status) parts.push(STATUS_TEXT[e.status]);
+  parts.push(e.roundTitle, `${e.questionCount} câu`, `${e.durationMinutes} phút`);
   if (e.deadline) parts.push(`hạn ${e.deadline}`);
   const n = e.submissionCount ?? 0;
   parts.push(n > 0 ? `${n} bài nộp` : 'chưa có bài nộp');

@@ -51,6 +51,12 @@ export interface QuestionReview {
 }
 
 export interface AttemptResult {
+  /** Giáo viên chưa cho xem điểm (score = 0 giả). */
+  scoreHidden?: boolean;
+  /** Chưa được xem lại đáp án / lời giải. */
+  reviewHidden?: boolean;
+  scoreAvailableAt?: string | null;
+  reviewAvailableAt?: string | null;
   attemptId: number;
   roundId: number;
   roundTitle: string;

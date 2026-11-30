@@ -2,22 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
-import {
-  ImageBackground,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ImageBackground, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  CircleButton,
-  GameBoard,
-  GameButton,
-  StarIcon,
-  WoodLabel,
-} from '../../components/game';
+import { CircleButton, GameBoard, GameButton, StarIcon, WoodLabel } from '../../components/game';
 import { ConfettiOverlay } from '../../components/game/SunnyBackground';
 import AiExplainBox from '../../components/AiExplainBox';
 import Emoji from '../../components/Emoji';
@@ -38,6 +25,14 @@ import { gameColors, gameFonts, spacing } from '../../theme';
 import { showAlert } from '../../utils/confirm';
 
 type Props = NativeStackScreenProps<UserStackParamList, 'Result'>;
+
+/** "2026-12-01T01:00:00Z" → "08:00 01/12/2026" (giờ máy). */
+function formatWhen(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
 
 function headline(score: number): string {
   if (score >= 80) return 'Hoàn thành xuất sắc!';
@@ -64,13 +59,22 @@ export default function ResultScreen({ navigation, route }: Props) {
   const savedAttempt = savedAttempts.find((a) => a.id === result.attemptId);
   const examId: number = savedAttempt?.examId ?? (result as any)?.examId ?? 201;
   const currentExam = mockExams.find((e) => e.id === examId);
-  const examOrder = savedAttempt?.examOrder || (result as any)?.examOrder || currentExam?.order || 1;
+  const examOrder =
+    savedAttempt?.examOrder || (result as any)?.examOrder || currentExam?.order || 1;
   const examTitle = savedAttempt?.examTitle || currentExam?.title || `Bài ${examOrder}`;
   const isPractice = savedAttempt?.mode === 'practice' || (result as any)?.mode === 'practice';
   // Đề giáo viên tải lên (order = 0): không thuộc chuỗi 3 bài của vòng → không gợi ý "bài tiếp theo"
   const isTeacherExam =
     currentExam?.order === 0 || savedAttempt?.examOrder === 0 || (result as any)?.examOrder === 0;
   const score = result.score;
+  // Cài đặt đề của giáo viên (máy chủ quyết định): chưa công bố điểm / chưa cho xem lại bài
+  const scoreHidden = Boolean(result.scoreHidden || savedAttempt?.scoreHidden);
+  const scoreAvailableAt = result.scoreAvailableAt ?? savedAttempt?.scoreAvailableAt ?? null;
+  const reviewAvailableAt = result.reviewAvailableAt ?? savedAttempt?.reviewAvailableAt ?? null;
+  const answersMissing = mockApi.getQuestionsForExam(examId).some((q) => q.correctIndex < 0);
+  const reviewHidden =
+    scoreHidden || Boolean(result.reviewHidden || savedAttempt?.reviewHidden) || answersMissing;
+  const canPractice = currentExam?.allowPractice !== false && !reviewHidden;
   const total = result.totalQuestions || 10;
   const stars = starCount(score);
   const wrongCount = total - result.correctCount;
@@ -82,8 +86,7 @@ export default function ResultScreen({ navigation, route }: Props) {
   const roundExams = roundExamsOf(result.roundId);
   const roundAttempts = savedAttempts.filter((a) => a.roundId === result.roundId);
   const completedOrders = new Set(roundAttempts.map((a) => a.examOrder).filter((o) => o > 0));
-  const isArchived =
-    savedAttempt?.seasonId === '2025-2026' || round?.seasonId === '2025-2026';
+  const isArchived = savedAttempt?.seasonId === '2025-2026' || round?.seasonId === '2025-2026';
 
   const isCompletedRound =
     isArchived ||
@@ -91,17 +94,17 @@ export default function ResultScreen({ navigation, route }: Props) {
     completedOrders.size >= 3 ||
     (roundExams.length > 0 &&
       roundExams.every((e) =>
-        savedAttempts.some((a) => a.roundId === result.roundId && a.examId === e.id)
+        savedAttempts.some((a) => a.roundId === result.roundId && a.examId === e.id),
       ));
 
   const roundScore = isCompletedRound
-    ? getRoundScore(result.roundId, savedAttempts) ??
+    ? (getRoundScore(result.roundId, savedAttempts) ??
       ([1, 2, 3].every((ord) => completedOrders.has(ord))
         ? [1, 2, 3].reduce(
             (sum, ord) => sum + (roundAttempts.find((a) => a.examOrder === ord)?.score ?? 0),
-            0
+            0,
           )
-        : null)
+        : null))
     : null;
 
   const nextExam = roundExams.find((e) => e.order === examOrder + 1);
@@ -109,7 +112,7 @@ export default function ResultScreen({ navigation, route }: Props) {
     ? savedAttempts.some(
         (a) =>
           a.roundId === result.roundId &&
-          (a.examId === nextExam.id || a.examOrder === nextExam.order)
+          (a.examId === nextExam.id || a.examOrder === nextExam.order),
       )
     : true;
 
@@ -134,7 +137,7 @@ export default function ResultScreen({ navigation, route }: Props) {
     if (!canStartNextExam || !nextExam) {
       void showAlert(
         'Vòng thi đã hoàn thành',
-        'Bạn đã hoàn thành bài thi này. Các bài kiểm tra đã thi xong không thể thi lại.'
+        'Bạn đã hoàn thành bài thi này. Các bài kiểm tra đã thi xong không thể thi lại.',
       );
       return;
     }
@@ -179,31 +182,43 @@ export default function ResultScreen({ navigation, route }: Props) {
 
       {/* Bảng kết quả (GameBoard) */}
       <GameBoard style={styles.board}>
-        <Text style={styles.headline}>{headline(score)}</Text>
+        <Text style={styles.headline}>{scoreHidden ? 'Đã nộp bài!' : headline(score)}</Text>
+        {scoreHidden ? (
+          <View style={styles.pendingBox} accessibilityLiveRegion="polite">
+            <Ionicons name="hourglass-outline" size={26} color="#b45309" />
+            <Text style={styles.pendingText}>
+              {scoreAvailableAt
+                ? `Điểm sẽ được công bố lúc ${formatWhen(scoreAvailableAt)}.`
+                : 'Giáo viên sẽ chấm và thông báo điểm sau.'}
+            </Text>
+          </View>
+        ) : (
+          <>
+            {/* Các ngôi sao nảy lên */}
+            <View style={styles.starsRow}>
+              <PopIn delay={250}>
+                <StarIcon size={38} filled={stars >= 1} />
+              </PopIn>
+              <PopIn delay={450}>
+                <StarIcon size={50} filled={stars >= 2} />
+              </PopIn>
+              <PopIn delay={650}>
+                <StarIcon size={38} filled={stars >= 3} />
+              </PopIn>
+            </View>
 
-        {/* Các ngôi sao nảy lên */}
-        <View style={styles.starsRow}>
-          <PopIn delay={250}>
-            <StarIcon size={38} filled={stars >= 1} />
-          </PopIn>
-          <PopIn delay={450}>
-            <StarIcon size={50} filled={stars >= 2} />
-          </PopIn>
-          <PopIn delay={650}>
-            <StarIcon size={38} filled={stars >= 3} />
-          </PopIn>
-        </View>
-
-        {/* Điểm số to bản / 100 */}
-        <View style={styles.scoreRow}>
-          <CountUp
-            value={score}
-            delay={200}
-            format={(n) => `${Math.round(n)}`}
-            style={styles.scoreNumber}
-          />
-          <Text style={styles.scoreMax}>/100 điểm</Text>
-        </View>
+            {/* Điểm số to bản / 100 */}
+            <View style={styles.scoreRow}>
+              <CountUp
+                value={score}
+                delay={200}
+                format={(n) => `${Math.round(n)}`}
+                style={styles.scoreNumber}
+              />
+              <Text style={styles.scoreMax}>/100 điểm</Text>
+            </View>
+          </>
+        )}
 
         {/* Chips thống kê: Thời gian · Đúng · Sai */}
         <View style={styles.chipsRow}>
@@ -215,18 +230,18 @@ export default function ResultScreen({ navigation, route }: Props) {
               </Text>
             </View>
           )}
-          <View style={[styles.statChip, { backgroundColor: '#f0fdf4' }]}>
-            <Ionicons name="checkmark-sharp" size={15} color="#16a34a" />
-            <Text style={[styles.statChipText, { color: '#16a34a' }]}>
-              Đúng {result.correctCount}/{total} câu
-            </Text>
-          </View>
-          {wrongCount > 0 && (
+          {!scoreHidden && (
+            <View style={[styles.statChip, { backgroundColor: '#f0fdf4' }]}>
+              <Ionicons name="checkmark-sharp" size={15} color="#16a34a" />
+              <Text style={[styles.statChipText, { color: '#16a34a' }]}>
+                Đúng {result.correctCount}/{total} câu
+              </Text>
+            </View>
+          )}
+          {!scoreHidden && wrongCount > 0 && (
             <View style={[styles.statChip, { backgroundColor: '#fef2f2' }]}>
               <Ionicons name="close-sharp" size={15} color="#dc2626" />
-              <Text style={[styles.statChipText, { color: '#dc2626' }]}>
-                Sai {wrongCount} câu
-              </Text>
+              <Text style={[styles.statChipText, { color: '#dc2626' }]}>Sai {wrongCount} câu</Text>
             </View>
           )}
         </View>
@@ -243,7 +258,8 @@ export default function ResultScreen({ navigation, route }: Props) {
               <View style={styles.roundScoreInfo}>
                 <Text style={styles.completedRoundTitle}>Hoàn thành lượt ôn tập! 🌟</Text>
                 <Text style={styles.roundScoreSummary}>
-                  Chế độ ôn tập không ảnh hưởng điểm thi chính thức. Hãy xem lời giải hoặc làm lại để nhớ bài hơn nhé!
+                  Chế độ ôn tập không ảnh hưởng điểm thi chính thức. Hãy xem lời giải hoặc làm lại
+                  để nhớ bài hơn nhé!
                 </Text>
               </View>
             </View>
@@ -253,7 +269,14 @@ export default function ResultScreen({ navigation, route }: Props) {
               <View style={styles.roundScoreInfo}>
                 <Text style={styles.completedRoundTitle}>Hoàn thành đề giáo viên giao! 📝</Text>
                 <Text style={styles.roundScoreSummary}>
-                  Điểm của bạn: <Text style={styles.scoreHighlight}>{score}/100 đ</Text> · đã lưu để giáo viên xem.
+                  {scoreHidden ? (
+                    'Bài làm đã được lưu để giáo viên chấm.'
+                  ) : (
+                    <>
+                      Điểm của bạn: <Text style={styles.scoreHighlight}>{score}/100 đ</Text> · đã
+                      lưu để giáo viên xem.
+                    </>
+                  )}
                 </Text>
               </View>
             </View>
@@ -266,7 +289,8 @@ export default function ResultScreen({ navigation, route }: Props) {
                 </Text>
                 {roundScore != null && (
                   <Text style={styles.roundScoreSummary}>
-                    Điểm vòng: <Text style={styles.scoreHighlight}>{roundScore}/300 đ</Text> (Cộng từ 3 bài · {getRoundRank(roundScore).tier})
+                    Điểm vòng: <Text style={styles.scoreHighlight}>{roundScore}/300 đ</Text> (Cộng
+                    từ 3 bài · {getRoundRank(roundScore).tier})
                   </Text>
                 )}
               </View>
@@ -288,10 +312,13 @@ export default function ResultScreen({ navigation, route }: Props) {
               <Ionicons name="checkmark-done-circle" size={24} color="#16a34a" />
               <View style={styles.roundScoreInfo}>
                 <Text style={styles.completedRoundTitle}>
-                  Đã hoàn thành Bài {examOrder} ({score}/100 đ)
+                  Đã hoàn thành Bài {examOrder}{' '}
+                  {scoreHidden ? '(chờ công bố điểm)' : `(${score}/100 đ)`}
                 </Text>
                 <Text style={styles.roundScoreSummary}>
-                  Tiến độ vòng thi: <Text style={styles.scoreHighlight}>{completedOrders.size}/3 bài</Text> đã hoàn thành
+                  Tiến độ vòng thi:{' '}
+                  <Text style={styles.scoreHighlight}>{completedOrders.size}/3 bài</Text> đã hoàn
+                  thành
                 </Text>
               </View>
             </View>
@@ -315,7 +342,7 @@ export default function ResultScreen({ navigation, route }: Props) {
       )}
 
       {/* Chế độ ôn tập hoặc nút ôn lại */}
-      {isPractice && (
+      {isPractice && canPractice && (
         <GameButton label="Làm lại bài thi" pulse onPress={handleRetry} />
       )}
 
@@ -349,26 +376,39 @@ export default function ResultScreen({ navigation, route }: Props) {
         </Pressable>
       </View>
 
+      {reviewHidden ? (
+        <View style={styles.lockedReview} accessibilityLiveRegion="polite">
+          <Ionicons name="lock-closed-outline" size={18} color="#475569" />
+          <Text style={styles.lockedReviewText}>
+            {reviewAvailableAt
+              ? `Xem lại đáp án & lời giải từ ${formatWhen(reviewAvailableAt)}.`
+              : 'Giáo viên chưa cho xem lại đáp án & lời giải của đề này.'}
+          </Text>
+        </View>
+      ) : null}
+
       {/* Nút bật/tắt xem đáp án & giải thích chi tiết (ở chế độ dọc; chế độ ngang luôn hiện kèm nút thu gọn nếu muốn) */}
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => setShowExplanationList((v) => !v)}
-        style={styles.explanationToggleBtn}
-      >
-        <Ionicons
-          name={showExplanationList || isLandscape ? 'chevron-up' : 'document-text-outline'}
-          size={18}
-          color="#1d4ed8"
-        />
-        <Text style={styles.explanationToggleText}>
-          {showExplanationList
-            ? 'Thu gọn đáp án & giải thích'
-            : 'Câu cần ôn lại · Đáp án & giải thích'}
-        </Text>
-      </Pressable>
+      {!reviewHidden && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setShowExplanationList((v) => !v)}
+          style={styles.explanationToggleBtn}
+        >
+          <Ionicons
+            name={showExplanationList || isLandscape ? 'chevron-up' : 'document-text-outline'}
+            size={18}
+            color="#1d4ed8"
+          />
+          <Text style={styles.explanationToggleText}>
+            {showExplanationList
+              ? 'Thu gọn đáp án & giải thích'
+              : 'Câu cần ôn lại · Đáp án & giải thích'}
+          </Text>
+        </Pressable>
+      )}
 
       {/* Danh sách 10 câu hỏi kèm đáp án & giải thích chi tiết (mặc định mở ở chế độ ngang) */}
-      {(showExplanationList || isLandscape) && (
+      {!reviewHidden && (showExplanationList || isLandscape) && (
         <View style={styles.explanationsContainer}>
           <WoodLabel text="Câu cần ôn lại & Lời giải" fontSize={15} />
 
@@ -405,10 +445,7 @@ export default function ResultScreen({ navigation, route }: Props) {
                     <Text style={styles.reviewIndexText}>Câu {idx + 1}</Text>
                   </View>
                   <Text
-                    style={[
-                      styles.reviewStatusText,
-                      { color: isCorrect ? '#16a34a' : '#dc2626' },
-                    ]}
+                    style={[styles.reviewStatusText, { color: isCorrect ? '#16a34a' : '#dc2626' }]}
                   >
                     {isCorrect ? `Chính xác (+${pointsPerQuestion} đ)` : 'Cần ôn lại (0 đ)'}
                   </Text>
@@ -423,7 +460,8 @@ export default function ResultScreen({ navigation, route }: Props) {
                 )}
 
                 <Text style={styles.reviewAnswer}>
-                  Đáp án đúng: <Text style={styles.correctHighlight}>{q.options[q.correctIndex]}</Text>
+                  Đáp án đúng:{' '}
+                  <Text style={styles.correctHighlight}>{q.options[q.correctIndex]}</Text>
                 </Text>
 
                 <View style={styles.explainDivider} />
@@ -507,7 +545,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#5CB4F8',
     width: '100%',
-     height:"100%"
+    height: '100%',
   },
   scroll: {
     flexGrow: 1,
@@ -577,6 +615,38 @@ const styles = StyleSheet.create({
     fontSize: 24,
     color: gameColors.ink,
     textAlign: 'center',
+  },
+  pendingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: '#fffbeb',
+    borderWidth: 2,
+    borderColor: '#fde68a',
+  },
+  pendingText: {
+    flex: 1,
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 14,
+    color: '#92400e',
+  },
+  lockedReview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: '#f1f5f9',
+  },
+  lockedReviewText: {
+    flex: 1,
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 13,
+    color: '#475569',
   },
   starsRow: {
     flexDirection: 'row',

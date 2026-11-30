@@ -145,9 +145,20 @@ export const mockApi = {
    * Lỗi mạng/máy chủ được ném ra cho màn hình xử lý — KHÔNG lặng lẽ chuyển sang chấm cục bộ,
    * vì như vậy học sinh thấy điểm nhưng bài làm không được lưu vào database.
    */
-  async startAttempt(roundId: number, targetExamId?: number): Promise<Attempt> {
+  async startAttempt(
+    roundId: number,
+    targetExamId?: number,
+    mode: 'exam' | 'practice' = 'exam',
+  ): Promise<Attempt> {
     if (!config.useMock) {
-      const query = targetExamId != null ? `?examId=${targetExamId}` : '';
+      // Máy chủ kiểm tra theo chế độ: chính thức (giờ mở, số lần) hay ôn tập (đã được xem lại chưa)
+      const params = [
+        targetExamId != null ? `examId=${targetExamId}` : '',
+        mode === 'practice' ? 'mode=practice' : '',
+      ]
+        .filter(Boolean)
+        .join('&');
+      const query = params ? `?${params}` : '';
       return http.post<Attempt>(`/rounds/${roundId}/attempts${query}`);
     }
     await delay(200);

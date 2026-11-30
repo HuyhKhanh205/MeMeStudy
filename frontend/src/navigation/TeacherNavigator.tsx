@@ -6,6 +6,7 @@ import DashboardScreen from '../screens/admin/DashboardScreen';
 import ExamDetailScreen from '../screens/admin/ExamDetailScreen';
 import ExamImportScreen from '../screens/admin/ExamImportScreen';
 import ExamListScreen from '../screens/admin/ExamListScreen';
+import ExamSettingsScreen from '../screens/admin/ExamSettingsScreen';
 import QuestionListScreen from '../screens/admin/QuestionListScreen';
 import { colors } from '../theme';
 import type { TeacherStackParamList, TeacherTabParamList } from './types';
@@ -74,6 +75,7 @@ export default function TeacherNavigator() {
         component={ExamDetailScreen}
         options={{ title: 'Chi tiết đề' }}
       />
+      <Stack.Screen name="ExamSettings" component={ExamSettingsScreen} options={{ title: 'Cài đặt đề' }} />
     </Stack.Navigator>
   );
 }

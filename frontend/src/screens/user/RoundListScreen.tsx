@@ -166,6 +166,10 @@ export default function RoundListScreen({ navigation, route }: Props) {
         correctCount: attempt.correctCount,
         totalQuestions: attempt.totalQuestions,
         submittedAt: attempt.submittedAt,
+        scoreHidden: attempt.scoreHidden,
+        reviewHidden: attempt.reviewHidden,
+        scoreAvailableAt: attempt.scoreAvailableAt,
+        reviewAvailableAt: attempt.reviewAvailableAt,
         review: attempt.review?.map((r) => ({
           questionId: r.questionId,
           correct: r.correct,
@@ -213,7 +217,10 @@ export default function RoundListScreen({ navigation, route }: Props) {
               <View style={styles.statusCompletedBadge}>
                 <Ionicons name="checkmark-circle" size={13} color="#16a34a" />
                 <Text style={styles.statusCompletedText}>
-                  Đã hoàn thành · <Text style={styles.scoreBold}>{attempt?.score ?? 100}/100 đ</Text>
+                  Đã hoàn thành ·{' '}
+                  <Text style={styles.scoreBold}>
+                    {attempt?.scoreHidden ? 'chờ công bố điểm' : `${attempt?.score ?? 100}/100 đ`}
+                  </Text>
                 </Text>
               </View>
             )}

@@ -1,5 +1,31 @@
-/** Giao diện giáo viên: số liệu tổng quan và kết quả học sinh theo đề. */
+/** Giao diện giáo viên: số liệu tổng quan, kết quả học sinh theo đề, cài đặt đề. */
 import type { ExamSummary } from './examImport';
+
+/** Khi học sinh được xem điểm. */
+export type ScorePolicy = 'IMMEDIATE' | 'AFTER_CLOSE' | 'HIDDEN';
+/** Khi học sinh được xem lại bài (đáp án đúng, lời giải). */
+export type ReviewPolicy = 'IMMEDIATE' | 'AFTER_CLOSE' | 'AFTER_TIME' | 'NEVER';
+/** Trạng thái đề lúc này: ẩn / chờ tới giờ mở / đang mở / đã đóng. */
+export type ExamStatus = 'HIDDEN' | 'SCHEDULED' | 'OPEN' | 'CLOSED';
+
+/** Cài đặt đề (GET /exams/{id} → settings; PUT /exams/{id}/settings). Thời điểm dạng ISO-8601 hoặc null. */
+export interface ExamSettings {
+  visible: boolean;
+  openAt: string | null;
+  closeAt: string | null;
+  maxAttempts: number;
+  scorePolicy: ScorePolicy;
+  reviewPolicy: ReviewPolicy;
+  reviewAt: string | null;
+  shuffleQuestions: boolean;
+  shuffleChoices: boolean;
+  allowPractice: boolean;
+}
+
+export interface ExamSettingsUpdate extends ExamSettings {
+  title: string;
+  durationMinutes: number;
+}
 
 /** Một bài nộp chính thức của học sinh (không tính lượt ôn tập). */
 export interface SubmissionRow {
@@ -53,6 +79,7 @@ export interface ExamStats {
 /** GET /exams/{id} */
 export interface ExamDetail {
   exam: ExamSummary;
+  settings: ExamSettings;
   stats: ExamStats;
   results: SubmissionRow[];
   questions: TeacherQuestion[];

@@ -16,6 +16,7 @@ import type {
   ExamDetail,
   ExamDraft,
   ExamImportRequest,
+  ExamSettingsUpdate,
   ExamSummary,
   MediaUploadRequest,
   Question,
@@ -127,6 +128,32 @@ export const api = createApi({
       providesTags: (_r, _e, examId) => [{ type: 'Exam', id: examId }],
     }),
 
+    /** Lưu cài đặt đề → chi tiết, danh sách đề và tổng quan tự tải lại. */
+    updateExamSettings: build.mutation<ExamDetail, { examId: number; body: ExamSettingsUpdate }>({
+      queryFn: ({ examId, body }) => run(() => teacherService.updateSettings(examId, body)),
+      invalidatesTags: (_r, _e, { examId }) => [
+        { type: 'Exam', id: 'LIST' },
+        { type: 'Exam', id: examId },
+      ],
+    }),
+
+    duplicateExam: build.mutation<{ examId: number }, number>({
+      queryFn: (examId) => run(() => teacherService.duplicate(examId)),
+      invalidatesTags: [
+        { type: 'Exam', id: 'LIST' },
+        { type: 'Question', id: 'LIST' },
+      ],
+    }),
+
+    /** Cho học sinh làm lại (xoá bài làm). */
+    resetAttempt: build.mutation<void, { examId: number; attemptId: number }>({
+      queryFn: ({ examId, attemptId }) => run(() => teacherService.resetAttempt(examId, attemptId)),
+      invalidatesTags: (_r, _e, { examId }) => [
+        { type: 'Exam', id: 'LIST' },
+        { type: 'Exam', id: examId },
+      ],
+    }),
+
     deleteExam: build.mutation<void, number>({
       queryFn: (examId) => run(() => examService.remove(examId)),
       invalidatesTags: [
@@ -151,6 +178,9 @@ export const {
   useDeleteExamMutation,
   useGetTeacherOverviewQuery,
   useGetExamDetailQuery,
+  useUpdateExamSettingsMutation,
+  useDuplicateExamMutation,
+  useResetAttemptMutation,
 } = api;
 
 /** Lấy chuỗi lỗi hiển thị từ `error` của hook RTK Query. */

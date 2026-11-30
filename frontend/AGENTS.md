@@ -28,7 +28,8 @@ Run lint and typecheck before declaring any task done.
 This app uses **React Navigation** (not Expo Router). All source code lives in `src/`:
 
 - `src/navigation/` — `RootNavigator` picks `AuthStack` / `UserTabs` / `TeacherNavigator` (ADMIN + TEACHER) by `user.role`; param list types in `types.ts`
-- Teacher UI is intentionally minimal (no emoji / game styling / motion): build it from `src/components/teacher/ui.tsx` (Page, StatTile, RowGroup/Row, Badge, ScoreBadge, Segmented, SearchBox, EmptyState, LoadingBlock, ErrorBlock) and `QuestionPreview.tsx`.
+- Teacher UI is intentionally minimal (no emoji / game styling / motion): build it from `src/components/teacher/ui.tsx` (Page, StatTile, RowGroup/Row, Badge, ScoreBadge, Segmented, SearchBox, EmptyState, LoadingBlock, ErrorBlock), `form.tsx` (FormCard, ChoiceList, SwitchRow, Stepper, DateTimeField, StatusBadge) and `QuestionPreview.tsx`.
+- Exam settings are enforced by the backend. Student data carries policy fields (`status`, `openAt`, `closeAt`, `maxAttempts`, `attemptsUsed`, `shuffle*`, `allowPractice`) and results may come back with `scoreHidden` / `reviewHidden`; questions arrive without answers (`correctChoiceId === -1` after mapping) until review is allowed — never show answers, scores or review UI when those flags say so.
 - `src/screens/{auth,user,admin}/` — screen components
 - `src/components/` — reusable UI (Screen, Button, TextField, Card, LoadingView, ErrorView)
 - `src/theme/` — colors, spacing, typography. Style with `StyleSheet` + theme tokens (no NativeWind)

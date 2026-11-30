@@ -47,6 +47,16 @@ type Props = NativeStackScreenProps<UserStackParamList, 'Exam'>;
 
 const LETTERS = 'ABCDEFGH';
 
+/** Trộn ngẫu nhiên (Fisher–Yates) — dùng khi giáo viên bật xáo trộn câu hỏi / đáp án. */
+function shuffled<T>(items: T[]): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 export default function ExamScreen({ navigation, route }: Props) {
   const { roundId, roundTitle } = route.params;
   const insets = useSafeAreaInsets();
@@ -75,7 +85,12 @@ export default function ExamScreen({ navigation, route }: Props) {
   }, [roundId, targetExamId]);
 
   // Lấy 10 câu hỏi của bài thi
-  const questions: MockQuestionItem[] = mockApi.getQuestionsForExam(exam.id);
+  // Thứ tự câu / đáp án chốt một lần khi mở bài (xáo trộn nếu giáo viên bật trong cài đặt đề)
+  const [questions] = useState<MockQuestionItem[]>(() => {
+    const base = mockApi.getQuestionsForExam(exam.id);
+    const ordered = exam.shuffleQuestions ? shuffled(base) : base;
+    return exam.shuffleChoices ? ordered.map((q) => ({ ...q, choices: shuffled(q.choices) })) : ordered;
+  });
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -99,13 +114,14 @@ export default function ExamScreen({ navigation, route }: Props) {
     setCurrentIndex(next);
   }, []);
 
-  // Chặn thi lại bài thi chính thức đã hoàn thành (nếu không phải chế độ ôn tập)
+  // Chặn làm lại bài chính thức khi đã dùng hết số lần giáo viên cho phép (mặc định 1 lần)
   useEffect(() => {
     if (mode !== 'exam') return;
-    const existingAttempt = getRuntimeAttempts().find(
-      (a) => a.roundId === roundId && a.examId === exam.id
+    const official = getRuntimeAttempts().filter(
+      (a) => a.roundId === roundId && a.examId === exam.id && (a.mode ?? 'exam') !== 'practice'
     );
-    if (existingAttempt) {
+    const existingAttempt = official[0];
+    if (existingAttempt && official.length >= (exam.maxAttempts ?? 1)) {
       submittedRef.current = true;
       void showAlert(
         'Bài thi đã hoàn thành',
@@ -120,6 +136,10 @@ export default function ExamScreen({ navigation, route }: Props) {
           correctCount: existingAttempt.correctCount,
           totalQuestions: existingAttempt.totalQuestions,
           submittedAt: existingAttempt.submittedAt,
+          scoreHidden: existingAttempt.scoreHidden,
+          reviewHidden: existingAttempt.reviewHidden,
+          scoreAvailableAt: existingAttempt.scoreAvailableAt,
+          reviewAvailableAt: existingAttempt.reviewAvailableAt,
           review: existingAttempt.review?.map((r) => ({
             questionId: r.questionId,
             correct: r.correct,
@@ -129,14 +149,14 @@ export default function ExamScreen({ navigation, route }: Props) {
         fromHistory: true,
       });
     }
-  }, [exam.id, mode, navigation, roundId]);
+  }, [exam.id, exam.maxAttempts, mode, navigation, roundId]);
 
   // Tạo lượt thi NGAY KHI MỞ BÀI: bài không làm được (vòng chưa mở, đợt đã kết thúc...) thì báo luôn,
   // không để học sinh làm hết bài mới biết lúc nộp. Lỗi mạng thì bỏ qua — lúc nộp sẽ tạo lại.
   useEffect(() => {
     if (submittedRef.current) return;
     let cancelled = false;
-    mockApi.startAttempt(roundId, exam.id).then(
+    mockApi.startAttempt(roundId, exam.id, mode).then(
       (attempt) => {
         if (!cancelled && attemptIdRef.current == null) attemptIdRef.current = attempt.id;
       },
@@ -149,7 +169,7 @@ export default function ExamScreen({ navigation, route }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [exam.id, navigation, roundId]);
+  }, [exam.id, mode, navigation, roundId]);
 
   const toggleAudio = () => {
     if (audioUri) {
@@ -205,7 +225,7 @@ export default function ExamScreen({ navigation, route }: Props) {
         })),
       };
       const newAttempt = async () => {
-        const attempt = await mockApi.startAttempt(roundId, exam.id);
+        const attempt = await mockApi.startAttempt(roundId, exam.id, mode);
         attemptIdRef.current = attempt.id;
         return attempt.id;
       };
@@ -393,7 +413,7 @@ export default function ExamScreen({ navigation, route }: Props) {
         </View>
 
         {/* Chế độ ÔN TẬP: Hiện ngay giải thích đúng/sai sau khi chọn */}
-        {mode === 'practice' && currentAnswered && (
+        {mode === 'practice' && currentAnswered && question.correctChoiceId >= 0 && (
           <View
             style={[
               styles.explanationBox,

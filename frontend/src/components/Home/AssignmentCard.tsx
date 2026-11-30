@@ -5,18 +5,34 @@ import { WoodLabel } from '../game';
 import { gameFonts, gameGradients, spacing } from '../../theme';
 import type { TeacherAssignment } from '../../services/mock/data';
 
+/** "2026-12-01T01:00:00Z" → "08:00 01/12" (giờ máy). */
+function when(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+}
+
+/** Theo cài đặt đề của giáo viên: lúc này học sinh bắt đầu làm được không, và vì sao không. */
+function availability(item: TeacherAssignment): { canStart: boolean; reason?: string } {
+  const used = item.attemptsUsed ?? 0;
+  const max = item.maxAttempts ?? 1;
+  if (item.status === 'HIDDEN') return { canStart: false, reason: 'Đang tạm ẩn' };
+  if (item.status === 'SCHEDULED')
+    return { canStart: false, reason: `Mở lúc ${when(item.openAt)}` };
+  if (item.status === 'CLOSED') return { canStart: false, reason: 'Đã đóng' };
+  if (used >= max) return { canStart: false };
+  return { canStart: true };
+}
+
 interface Props {
   assignments: TeacherAssignment[];
   onStartAssignment: (item: TeacherAssignment) => void;
   onViewResult: (item: TeacherAssignment) => void;
 }
 
-export default function AssignmentCard({
-  assignments,
-  onStartAssignment,
-  onViewResult,
-}: Props) {
-  const pendingCount = assignments.filter((a) => !a.isCompleted).length;
+export default function AssignmentCard({ assignments, onStartAssignment, onViewResult }: Props) {
+  const pendingCount = assignments.filter((a) => !a.isCompleted && availability(a).canStart).length;
 
   return (
     <View style={styles.container}>
@@ -31,6 +47,10 @@ export default function AssignmentCard({
 
       <View style={styles.list}>
         {assignments.map((item) => {
+          const { canStart, reason } = availability(item);
+          const max = item.maxAttempts ?? 1;
+          const used = item.attemptsUsed ?? 0;
+          const deadline = item.closeAt ? when(item.closeAt) : item.deadline;
           return (
             <View key={item.id} style={styles.card}>
               <View style={styles.docIconBox}>
@@ -46,23 +66,44 @@ export default function AssignmentCard({
                   {item.title}
                 </Text>
                 <Text style={styles.meta}>
-                  {item.questionCount} câu · {item.durationMinutes} phút · Hạn {item.deadline}
+                  {item.questionCount} câu · {item.durationMinutes} phút
+                  {deadline ? ` · Hạn ${deadline}` : ''}
+                  {max > 1 ? ` · ${used}/${max} lần` : ''}
                 </Text>
 
                 {item.isCompleted ? (
                   <View style={styles.completedTag}>
                     <Text style={styles.completedTagText}>
-                      Đã làm: <Text style={styles.scoreHighlight}>{item.score}/100 đ</Text>
+                      {item.scoreHidden ? (
+                        'Đã nộp · chờ công bố điểm'
+                      ) : (
+                        <>
+                          Đã làm: <Text style={styles.scoreHighlight}>{item.score}/100 đ</Text>
+                        </>
+                      )}
                     </Text>
                   </View>
                 ) : (
                   <View style={styles.pendingTag}>
-                    <Text style={styles.pendingTagText}>Chưa làm</Text>
+                    <Text style={styles.pendingTagText}>{reason ?? 'Chưa làm'}</Text>
                   </View>
                 )}
               </View>
 
-              {item.isCompleted ? (
+              {canStart ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.isCompleted ? 'Làm lại' : 'Bắt đầu làm'} ${item.title}`}
+                  onPress={() => onStartAssignment(item)}
+                  style={styles.actionBtnGradient}
+                >
+                  <LinearGradient colors={gameGradients.greenAnswer} style={styles.gradientBtn}>
+                    <Text style={styles.btnText}>
+                      {item.isCompleted ? `Làm lần ${used + 1} →` : 'Bắt đầu làm bài →'}
+                    </Text>
+                  </LinearGradient>
+                </Pressable>
+              ) : item.isCompleted ? (
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => onViewResult(item)}
@@ -71,18 +112,13 @@ export default function AssignmentCard({
                   <Text style={styles.btnOutlineText}>Xem kết quả →</Text>
                 </Pressable>
               ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => onStartAssignment(item)}
-                  style={styles.actionBtnGradient}
+                <View
+                  style={[styles.actionBtnOutline, styles.lockedBtn]}
+                  accessibilityLabel={reason}
                 >
-                  <LinearGradient
-                    colors={gameGradients.greenAnswer}
-                    style={styles.gradientBtn}
-                  >
-                    <Text style={styles.btnText}>Bắt đầu làm bài →</Text>
-                  </LinearGradient>
-                </Pressable>
+                  <Ionicons name="lock-closed-outline" size={14} color="#64748b" />
+                  <Text style={styles.lockedText}>{reason ?? 'Chưa mở'}</Text>
+                </View>
               )}
             </View>
           );
@@ -93,6 +129,17 @@ export default function AssignmentCard({
 }
 
 const styles = StyleSheet.create({
+  lockedBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderColor: '#cbd5e1',
+  },
+  lockedText: {
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 12,
+    color: '#64748b',
+  },
   container: {
     gap: 8,
   },
@@ -211,4 +258,3 @@ const styles = StyleSheet.create({
     color: '#ffffff',
   },
 });
-
