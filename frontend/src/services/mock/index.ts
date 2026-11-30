@@ -224,7 +224,7 @@ export const mockApi = {
   async submitAttempt(
     attemptId: number,
     body: SubmitRequest,
-    meta?: { durationSeconds?: number; mode?: 'exam' | 'practice' },
+    meta?: { durationSeconds?: number; mode?: 'exam' | 'practice'; leaveCount?: number },
   ): Promise<AttemptResult> {
     if (!config.useMock) {
       // Lỗi được ném ra để màn Làm bài báo lỗi và cho nộp lại (giữ nguyên đáp án đã chọn)
@@ -232,6 +232,7 @@ export const mockApi = {
         ...body,
         durationSeconds: meta?.durationSeconds,
         mode: meta?.mode ?? 'exam',
+        leaveCount: meta?.leaveCount ?? 0,
       });
       await syncUserDataFromBackend();
       return serverResult;

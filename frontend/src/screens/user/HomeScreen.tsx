@@ -70,7 +70,7 @@ export default function HomeScreen({ navigation }: Props) {
         setAttempts([...getRuntimeAttempts()]);
       });
       return unsubscribe;
-    }, [])
+    }, []),
   );
 
   // Chỉ lấy đợt thi hiện tại (ACTIVE)
@@ -81,7 +81,8 @@ export default function HomeScreen({ navigation }: Props) {
   // + cài đặt đề của giáo viên (giờ mở/đóng, số lần làm, đã công bố điểm chưa)
   const syncedAssignments: TeacherAssignment[] = teacherAssignments.map((item) => {
     const official = attempts.filter(
-      (a) => a.roundId === item.roundId && a.examId === item.examId && (a.mode ?? 'exam') !== 'practice'
+      (a) =>
+        a.roundId === item.roundId && a.examId === item.examId && (a.mode ?? 'exam') !== 'practice',
     );
     const foundAttempt = official[0];
     return {
@@ -96,7 +97,7 @@ export default function HomeScreen({ navigation }: Props) {
   // Tính tiến độ học tập động theo đúng số bài user hiện tại đã làm trong đợt đang mở (3 vòng x 3 bài = 9 bài)
   // examOrder = 0 là đề giáo viên giao, không thuộc 9 bài của đợt thi
   const activeCompletedExams = attempts.filter(
-    (a) => a.seasonId === activeSeason.id && a.examOrder !== 0
+    (a) => a.seasonId === activeSeason.id && a.examOrder !== 0,
   ).length;
   const completedLessonsCount = activeCompletedExams;
   const totalLessonsCount = activeRounds.length * 3 || 9;
@@ -126,9 +127,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   // Xem kết quả đề giáo viên giao đã làm
   const handleViewAssignmentResult = (item: TeacherAssignment) => {
-    const attempt = attempts.find(
-      (a) => a.roundId === item.roundId && a.examId === item.examId
-    );
+    const attempt = attempts.find((a) => a.roundId === item.roundId && a.examId === item.examId);
     if (attempt) {
       (navigation.navigate as any)('Result', {
         result: {
@@ -235,6 +234,36 @@ export default function HomeScreen({ navigation }: Props) {
           />
         </Animated.View>
 
+        {/* 3b: Sổ tay lỗi sai + Bảng xếp hạng */}
+        <Animated.View entering={listEntering(1)} style={styles.quickRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Sổ tay lỗi sai: ôn lại các câu đã làm sai"
+            onPress={() => navigation.navigate('Mistakes')}
+            style={({ pressed }) => [
+              styles.quickCard,
+              styles.quickPurple,
+              pressed && styles.quickPressed,
+            ]}
+          >
+            <Emoji name="memo" size={34} />
+            <Text style={styles.quickText}>Sổ tay lỗi sai</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Bảng xếp hạng XP"
+            onPress={() => navigation.navigate('Leaderboard')}
+            style={({ pressed }) => [
+              styles.quickCard,
+              styles.quickAmber,
+              pressed && styles.quickPressed,
+            ]}
+          >
+            <Emoji name="trophy" size={34} />
+            <Text style={styles.quickText}>Bảng xếp hạng</Text>
+          </Pressable>
+        </Animated.View>
+
         {/* 4: Đợt thi hiện tại (Active) */}
         <Animated.View entering={listEntering(2)}>
           <CurrentSeason
@@ -293,10 +322,7 @@ export default function HomeScreen({ navigation }: Props) {
                   key={cat.id}
                   accessibilityRole="button"
                   onPress={() => handleSelectTopicCategory(cat)}
-                  style={({ pressed }) => [
-                    styles.topicItem,
-                    pressed && { opacity: 0.85 },
-                  ]}
+                  style={({ pressed }) => [styles.topicItem, pressed && { opacity: 0.85 }]}
                 >
                   <View style={[styles.topicIconWrap, { backgroundColor: cat.color + '18' }]}>
                     <Emoji name={cat.icon as EmojiName} size={26} />
@@ -343,6 +369,29 @@ const styles = StyleSheet.create({
   },
   bigButton: {
     width: '100%',
+  },
+  quickRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  quickCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 18,
+    borderWidth: 2.5,
+    backgroundColor: '#ffffff',
+  },
+  quickPurple: { borderColor: '#ddd6fe', boxShadow: '0px 4px 0px 0px #a78bfa' },
+  quickAmber: { borderColor: '#fde68a', boxShadow: '0px 4px 0px 0px #f59e0b' },
+  quickPressed: { transform: [{ translateY: 2 }], opacity: 0.92 },
+  quickText: {
+    flex: 1,
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 14,
+    color: '#1e293b',
   },
   modalBackdrop: {
     flex: 1,

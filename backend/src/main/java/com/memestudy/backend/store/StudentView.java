@@ -112,6 +112,8 @@ public final class StudentView {
         m.put("shuffleQuestions", st.shuffleQuestions());
         m.put("shuffleChoices", st.shuffleChoices());
         m.put("allowPractice", st.allowPractice());
+        m.put("preventScreenshot", st.preventScreenshot());
+        m.put("maxLeaves", st.maxLeaves());
         return m;
     }
 }

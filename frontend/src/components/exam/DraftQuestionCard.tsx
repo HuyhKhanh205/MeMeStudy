@@ -8,7 +8,7 @@ import { queryErrorMessage, useUploadMediaMutation } from '../../store/api';
 import { colors, radius, spacing } from '../../theme';
 import type { DraftQuestion } from '../../types';
 import { base64Bytes, readPickedFileBase64, stripDataUrl } from '../../utils/fileBase64';
-import { formatBytes, resolveMediaUri } from '../../utils/media';
+import { formatBytes, resolveMediaUri, speechTextOf } from '../../utils/media';
 import AudioPlayer from '../AudioPlayer';
 import Card from '../Card';
 
@@ -46,6 +46,7 @@ export default function DraftQuestionCard({
 
   const imageUri = resolveMediaUri(q.imageUrl);
   const audioUri = resolveMediaUri(q.audioUrl);
+  const speechText = speechTextOf(q.audioUrl);
   const kindLabel = q.audioUrl ? 'Câu nghe' : q.imageUrl ? 'Câu hình' : 'Trắc nghiệm';
 
   const send = async (
@@ -184,7 +185,35 @@ export default function DraftQuestionCard({
           </View>
         </View>
       ) : null}
-      {audioUri ? (
+      {speechText != null ? (
+        <View style={styles.media}>
+          <Text style={styles.hint}>
+            Lời đọc bằng giọng máy (tiếng Anh) — học sinh bấm nghe như audio thường:
+          </Text>
+          <TextInput
+            style={styles.input}
+            value={speechText}
+            onChangeText={(t) => onChange({ audioUrl: `tts:${t}` })}
+            placeholder="Vd: Hi, I'm Tom. I love listening to music after school."
+            placeholderTextColor={colors.textMuted}
+            multiline
+            maxLength={600}
+            accessibilityLabel={`Lời đọc của câu ${index + 1}`}
+          />
+          {speechText.trim() ? (
+            <AudioPlayer key="tts" uri={`tts:${speechText}`} label="Nghe thử giọng máy" />
+          ) : null}
+          <View style={styles.mediaActions}>
+            <SmallAction
+              icon="close-circle-outline"
+              label="Bỏ lời đọc"
+              danger
+              onPress={() => onChange({ audioUrl: null })}
+              disabled={busy}
+            />
+          </View>
+        </View>
+      ) : audioUri ? (
         <View style={styles.media}>
           <AudioPlayer key={audioUri} uri={audioUri} />
           <View style={styles.mediaActions}>
@@ -215,12 +244,20 @@ export default function DraftQuestionCard({
             />
           ) : null}
           {!audioUri ? (
-            <SmallAction
-              icon="musical-notes-outline"
-              label="Thêm audio"
-              onPress={pickAudio}
-              disabled={busy}
-            />
+            <>
+              <SmallAction
+                icon="musical-notes-outline"
+                label="Thêm audio"
+                onPress={pickAudio}
+                disabled={busy}
+              />
+              <SmallAction
+                icon="chatbubble-ellipses-outline"
+                label="Gõ lời đọc (giọng máy)"
+                onPress={() => onChange({ audioUrl: 'tts:' })}
+                disabled={busy}
+              />
+            </>
           ) : null}
         </View>
       ) : null}

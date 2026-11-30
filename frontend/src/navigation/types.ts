@@ -19,12 +19,16 @@ export type UserStackParamList = {
   Exam: { roundId: number; roundTitle: string };
   /** durationSeconds: thời gian làm bài tính ở client (chip đồng hồ ở màn kết quả). */
   Result: { result: AttemptResult; durationSeconds?: number };
+  /** Sổ tay lỗi sai (ôn theo hộp Leitner) */
+  Mistakes: undefined;
+  Leaderboard: undefined;
 };
 
-/** Giao diện giáo viên / quản trị: 4 tab dưới. */
+/** Giao diện giáo viên / quản trị: 5 tab dưới. */
 export type TeacherTabParamList = {
   Overview: undefined;
   Exams: undefined;
+  Classes: undefined;
   Questions: undefined;
   Account: undefined;
 };
@@ -35,4 +39,6 @@ export type TeacherStackParamList = {
   ExamImport: undefined;
   ExamDetail: { examId: number; title?: string };
   ExamSettings: { examId: number };
+  ExamEdit: { examId: number };
+  ClassDetail: { classId: number; name?: string };
 };

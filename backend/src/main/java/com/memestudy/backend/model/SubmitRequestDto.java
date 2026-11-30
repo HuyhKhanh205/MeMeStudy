@@ -7,6 +7,8 @@ public class SubmitRequestDto {
     private Integer durationSeconds;
     private String mode; // "exam" | "practice"
     private Integer examId;
+    /** Số lần rời ứng dụng trong lúc làm bài (chống gian lận). */
+    private Integer leaveCount;
 
     public static class AnswerItem {
         private int questionId;
@@ -71,4 +73,7 @@ public class SubmitRequestDto {
     public void setExamId(Integer examId) {
         this.examId = examId;
     }
+
+    public Integer getLeaveCount() { return leaveCount; }
+    public void setLeaveCount(Integer leaveCount) { this.leaveCount = leaveCount; }
 }

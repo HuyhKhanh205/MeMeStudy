@@ -17,6 +17,7 @@ import {
   SectionHeader,
   teacherStyles,
 } from '../../components/teacher/ui';
+import ExamClassesCard from '../../components/teacher/ExamClassesCard';
 import type { TeacherStackParamList } from '../../navigation/types';
 import {
   queryErrorMessage,
@@ -73,6 +74,12 @@ function summarize(f: ExamSettingsUpdate, teacherExam: boolean): string[] {
   lines.push(
     f.allowPractice ? 'Được ôn tập lại sau khi được xem lại bài.' : 'Không được ôn tập lại.',
   );
+  if (teacherExam && f.preventScreenshot) {
+    lines.push('Không chụp / quay được màn hình khi làm bài (điện thoại).');
+  }
+  if (teacherExam && f.maxLeaves > 0) {
+    lines.push(`Bị tự nộp bài nếu rời ứng dụng quá ${f.maxLeaves} lần.`);
+  }
   return lines;
 }
 
@@ -194,6 +201,9 @@ export default function ExamSettingsScreen({ route, navigation }: Props) {
 
       {teacherExam ? (
         <>
+          <SectionHeader title="Lớp học" />
+          <ExamClassesCard examId={examId} />
+
           <SectionHeader title="Hiển thị & lịch" />
           <FormCard>
             <SwitchRow
@@ -312,6 +322,33 @@ export default function ExamSettingsScreen({ route, navigation }: Props) {
           onChange={(v) => set('allowPractice', v)}
         />
       </FormCard>
+
+      {teacherExam ? (
+        <>
+          <SectionHeader title="Chống gian lận" />
+          <FormCard>
+            <SwitchRow
+              label="Chặn chụp / quay màn hình"
+              hint="Chỉ có tác dụng trên điện thoại (Android, iOS)"
+              value={form.preventScreenshot}
+              onChange={(v) => set('preventScreenshot', v)}
+            />
+            <Stepper
+              label="Tự nộp khi rời ứng dụng quá"
+              hint={
+                form.maxLeaves === 0
+                  ? '0 = không tự nộp, chỉ ghi số lần rời để giáo viên xem'
+                  : `Rời ứng dụng lần thứ ${form.maxLeaves + 1} thì bài tự nộp`
+              }
+              value={form.maxLeaves}
+              onChange={(v) => set('maxLeaves', v)}
+              min={0}
+              max={10}
+              unit="lần"
+            />
+          </FormCard>
+        </>
+      ) : null}
 
       <View style={styles.summary} accessibilityLabel={`Tóm tắt: ${summary.join(' ')}`}>
         <Text style={styles.summaryTitle}>Học sinh sẽ:</Text>

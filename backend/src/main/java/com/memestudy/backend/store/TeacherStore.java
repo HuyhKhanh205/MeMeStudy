@@ -59,6 +59,7 @@ public final class TeacherStore {
             List<Map<String, Object>> recent = new ArrayList<>();
             try (PreparedStatement ps = conn.prepareStatement(
                     "SELECT a.id, a.exam_id, a.exam_title, a.round_title, a.exam_order, a.score, a.correct_count,"
+                            + " a.late_seconds, a.leave_count, a.teacher_comment,"
                             + " a.total_questions, a.duration_seconds, a.submitted_at, u.id AS uid, u.full_name, u.class_name"
                             + " FROM attempts a JOIN users u ON u.id = a.user_id WHERE" + STUDENT_EXAM_ATTEMPT
                             + " ORDER BY a.id DESC LIMIT ?")) {
@@ -101,6 +102,7 @@ public final class TeacherStore {
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(
                      "SELECT a.id, a.score, a.correct_count, a.total_questions, a.duration_seconds, a.submitted_at,"
+                             + " a.late_seconds, a.leave_count, a.teacher_comment,"
                              + " u.id AS uid, u.full_name, u.class_name"
                              + " FROM attempts a JOIN users u ON u.id = a.user_id WHERE a.exam_id = ? AND"
                              + STUDENT_EXAM_ATTEMPT + " ORDER BY a.score DESC, a.id ASC")) {
@@ -137,7 +139,124 @@ public final class TeacherStore {
         detail.put("stats", stats);
         detail.put("results", results);
         detail.put("questions", questions);
+        detail.put("questionStats", questionStats(examId));
         return detail;
+    }
+
+    /**
+     * Thống kê từng câu của đề (bài chính thức của học sinh): số lượt trả lời, số đúng, bỏ trống và số lượt chọn
+     * mỗi đáp án — để giáo viên thấy câu nào khó, đáp án sai nào hay bị chọn.
+     */
+    public static List<Map<String, Object>> questionStats(int examId) throws SQLException {
+        Map<Integer, Map<String, Object>> byQuestion = new LinkedHashMap<>();
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT aa.question_id, aa.choice_id, aa.is_correct, COUNT(*) AS n FROM attempt_answers aa"
+                             + " JOIN attempts a ON a.id = aa.attempt_id JOIN users u ON u.id = a.user_id"
+                             + " WHERE a.exam_id = ? AND" + STUDENT_EXAM_ATTEMPT
+                             + " GROUP BY aa.question_id, aa.choice_id, aa.is_correct")) {
+            ps.setInt(1, examId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int qid = rs.getInt("question_id");
+                    Map<String, Object> st = byQuestion.computeIfAbsent(qid, k -> {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        m.put("questionId", k);
+                        m.put("answered", 0);
+                        m.put("correct", 0);
+                        m.put("blank", 0);
+                        m.put("choiceCounts", new LinkedHashMap<String, Integer>());
+                        return m;
+                    });
+                    int n = rs.getInt("n");
+                    int choice = rs.getInt("choice_id");
+                    boolean blank = rs.wasNull();
+                    st.put("answered", (Integer) st.get("answered") + n);
+                    if (rs.getBoolean("is_correct")) st.put("correct", (Integer) st.get("correct") + n);
+                    if (blank) {
+                        st.put("blank", (Integer) st.get("blank") + n);
+                    } else {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Integer> counts = (Map<String, Integer>) st.get("choiceCounts");
+                        counts.merge(String.valueOf(choice), n, Integer::sum);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(byQuestion.values());
+    }
+
+    /**
+     * Sửa đề giáo viên: thay toàn bộ câu hỏi (một transaction). Bài làm cũ GIỮ NGUYÊN điểm, nhưng chi tiết
+     * từng câu của bài cũ (attempt_answers) bị xoá theo câu cũ. Ảnh / audio không còn dùng thì xoá.
+     *
+     * @return false nếu không phải đề giáo viên tạo
+     */
+    public static boolean replaceQuestions(int examId, List<DraftQuestion> drafts) throws SQLException {
+        try (Connection conn = DatabaseManager.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = conn.prepareStatement("SELECT 1 FROM exams WHERE id = ? AND exam_order = 0")) {
+                    ps.setInt(1, examId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            conn.rollback();
+                            return false;
+                        }
+                    }
+                }
+                java.util.Set<Integer> oldMedia = new java.util.HashSet<>();
+                try (PreparedStatement ps = conn.prepareStatement("SELECT audio_url, image_url FROM questions WHERE exam_id = ?")) {
+                    ps.setInt(1, examId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            for (String ref : new String[] { rs.getString(1), rs.getString(2) }) {
+                                Integer id = MediaStore.parseRef(ref);
+                                if (id != null) oldMedia.add(id);
+                            }
+                        }
+                    }
+                }
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM questions WHERE exam_id = ?")) {
+                    ps.setInt(1, examId);
+                    ps.executeUpdate();
+                }
+                InMemoryStore.insertQuestions(conn, examId, drafts);
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE exams SET question_count = ? WHERE id = ?")) {
+                    ps.setInt(1, drafts.size());
+                    ps.setInt(2, examId);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE teacher_assignments SET question_count = ? WHERE exam_id = ?")) {
+                    ps.setInt(1, drafts.size());
+                    ps.setInt(2, examId);
+                    ps.executeUpdate();
+                }
+                for (DraftQuestion d : drafts) {
+                    oldMedia.remove(MediaStore.parseRef(d.getImageUrl()));
+                    oldMedia.remove(MediaStore.parseRef(d.getAudioUrl()));
+                }
+                MediaStore.deleteAll(conn, oldMedia);
+                conn.commit();
+                return true;
+            } catch (SQLException | RuntimeException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
+    }
+
+    /** Lưu nhận xét của giáo viên cho một bài làm của đề. @return false nếu bài không thuộc đề */
+    public static boolean saveComment(int examId, int attemptId, String comment) throws SQLException {
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "UPDATE attempts SET teacher_comment = ? WHERE id = ? AND exam_id = ?")) {
+            if (comment == null || comment.isBlank()) ps.setNull(1, java.sql.Types.VARCHAR);
+            else ps.setString(1, comment.trim());
+            ps.setInt(2, attemptId);
+            ps.setInt(3, examId);
+            return ps.executeUpdate() > 0;
+        }
     }
 
     /**
@@ -236,7 +355,8 @@ public final class TeacherStore {
                 || ExamSettingsStore.REVIEW_AFTER_TIME.equals(src.reviewPolicy())
                 ? ExamSettingsStore.REVIEW_IMMEDIATE : src.reviewPolicy();
         ExamSettingsStore.Settings copy = new ExamSettingsStore.Settings(newId, false, null, null, src.maxAttempts(),
-                score, review, null, src.shuffleQuestions(), src.shuffleChoices(), src.allowPractice());
+                score, review, null, src.shuffleQuestions(), src.shuffleChoices(), src.allowPractice(),
+                src.preventScreenshot(), src.maxLeaves());
         try (Connection conn = DatabaseManager.getConnection()) {
             ExamSettingsStore.save(conn, copy);
         }
@@ -285,6 +405,9 @@ public final class TeacherStore {
         int duration = rs.getInt("duration_seconds");
         row.put("durationSeconds", rs.wasNull() ? null : duration);
         row.put("submittedAt", rs.getString("submitted_at"));
+        row.put("lateSeconds", rs.getInt("late_seconds"));
+        row.put("leaveCount", rs.getInt("leave_count"));
+        row.put("teacherComment", rs.getString("teacher_comment"));
         return row;
     }
 }

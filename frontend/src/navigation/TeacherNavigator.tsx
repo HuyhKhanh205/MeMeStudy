@@ -2,8 +2,11 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import AccountScreen from '../screens/admin/AccountScreen';
+import ClassDetailScreen from '../screens/admin/ClassDetailScreen';
+import ClassListScreen from '../screens/admin/ClassListScreen';
 import DashboardScreen from '../screens/admin/DashboardScreen';
 import ExamDetailScreen from '../screens/admin/ExamDetailScreen';
+import ExamEditScreen from '../screens/admin/ExamEditScreen';
 import ExamImportScreen from '../screens/admin/ExamImportScreen';
 import ExamListScreen from '../screens/admin/ExamListScreen';
 import ExamSettingsScreen from '../screens/admin/ExamSettingsScreen';
@@ -21,6 +24,7 @@ const tabIcons: Record<
 > = {
   Overview: ['grid', 'grid-outline'],
   Exams: ['document-text', 'document-text-outline'],
+  Classes: ['people', 'people-outline'],
   Questions: ['list', 'list-outline'],
   Account: ['person-circle', 'person-circle-outline'],
 };
@@ -50,6 +54,7 @@ function Tabs() {
     >
       <Tab.Screen name="Overview" component={DashboardScreen} options={{ title: 'Tổng quan' }} />
       <Tab.Screen name="Exams" component={ExamListScreen} options={{ title: 'Đề thi' }} />
+      <Tab.Screen name="Classes" component={ClassListScreen} options={{ title: 'Lớp' }} />
       <Tab.Screen name="Questions" component={QuestionListScreen} options={{ title: 'Câu hỏi' }} />
       <Tab.Screen name="Account" component={AccountScreen} options={{ title: 'Tài khoản' }} />
     </Tab.Navigator>
@@ -75,7 +80,17 @@ export default function TeacherNavigator() {
         component={ExamDetailScreen}
         options={{ title: 'Chi tiết đề' }}
       />
-      <Stack.Screen name="ExamSettings" component={ExamSettingsScreen} options={{ title: 'Cài đặt đề' }} />
+      <Stack.Screen
+        name="ClassDetail"
+        component={ClassDetailScreen}
+        options={({ route }) => ({ title: route.params.name ?? 'Lớp học' })}
+      />
+      <Stack.Screen name="ExamEdit" component={ExamEditScreen} options={{ title: 'Sửa câu hỏi' }} />
+      <Stack.Screen
+        name="ExamSettings"
+        component={ExamSettingsScreen}
+        options={{ title: 'Cài đặt đề' }}
+      />
     </Stack.Navigator>
   );
 }

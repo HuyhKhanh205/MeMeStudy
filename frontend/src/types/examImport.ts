@@ -7,6 +7,16 @@ export interface ExamImportRequest {
   dataBase64: string;
 }
 
+/** POST /exams/generate — Gemini soạn đề theo chủ đề. */
+export interface GenerateExamRequest {
+  topic: string;
+  count: number;
+  level?: string;
+  /** Có thêm câu nghe (máy đọc bằng giọng tiếng Anh) */
+  listening?: boolean;
+  notes?: string;
+}
+
 /** Một câu hỏi trong bản nháp. `answerFromDocument = false` nghĩa là Gemini tự giải — cần kiểm tra. */
 export interface DraftQuestion {
   content: string;

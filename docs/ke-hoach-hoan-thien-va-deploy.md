@@ -285,6 +285,50 @@ Bài của vòng thi chỉ chỉnh được thời gian, kết quả, xáo trộ
 - `tsc` / lint sạch, `expo export --platform android` build được.
 - **Chưa thử:** trên điện thoại thật; chế độ mock chỉ hỗ trợ một phần (nhân bản và cho làm lại cần backend).
 
+### 2.10. Tính năng mở rộng — giai đoạn 1 (30/11/2026)
+
+Làm theo danh sách "tính năng dự án khác có mà MeMeStudy chưa có". Giai đoạn 1 gồm các tính năng không cần tài khoản dịch vụ bên ngoài.
+
+| # | Tính năng | Backend | App |
+| --- | --- | --- | --- |
+| 1 | **Máy chủ giữ giờ + chống gian lận** | Hạn bài theo thời gian của đề; thời gian làm bài tính ở máy chủ (bỏ qua số app gửi); nộp trễ quá 30 giây → `lateSeconds`; lưu `leaveCount`; cài đặt `preventScreenshot`, `maxLeaves` | Đếm số lần rời app (AppState), quá `maxLeaves` thì tự nộp; chặn chụp màn hình (expo-screen-capture, chỉ trên điện thoại); bảng điểm hiện "nộp trễ", "rời app N lần" |
+| 2 | **Câu nghe giọng máy (TTS)** | Nhận `audioUrl = "tts:<câu tiếng Anh>"`; câu nghe mẫu cũ (`*.mp3` không có file) tự đổi sang `tts:` lấy câu trong ngoặc kép của lời giải | `useAudioClip` đọc bằng expo-speech (en-US); thẻ soạn câu có "Gõ lời đọc (giọng máy)" |
+| 3 | **Thống kê từng câu, xuất Excel, nhận xét** | `questionStats` trong chi tiết đề (tỉ lệ đúng, bỏ trống, số em chọn từng đáp án); `PUT /exams/{id}/attempts/{attemptId}/comment` | Câu khó / % đúng trên từng câu; "Xuất Excel" (CSV có BOM, chia sẻ hoặc tải xuống); chạm dòng bảng điểm để nhận xét; học sinh thấy nhận xét ở màn Kết quả |
+| 4 | **Sửa đề sau khi tạo** | `PUT /exams/{id}/questions` thay toàn bộ câu trong một transaction, cập nhật số câu, xoá ảnh / audio không còn dùng; chỉ đề giáo viên (bài của vòng → 404) | Màn `ExamEditScreen` (nút "Sửa câu hỏi" ở Chi tiết đề); hỏi lại nếu đề đã có bài nộp |
+| 5 | **Gemini soạn đề theo chủ đề** | `POST /exams/generate { topic, count ≤ 30, level?, listening?, notes? }`, dùng chung khuôn JSON + bộ làm sạch với đọc file; mọi câu đánh dấu "cần kiểm tra"; câu nghe trả `tts:` | Khung "Hoặc: Gemini soạn đề theo chủ đề" ở màn Soạn đề → bản nháp như khi đọc file |
+| 6 | **Lớp học** | Bảng `classes`, `class_members`, `exam_classes`; mã tham gia 6 ký tự (bỏ O/0/I/1); tạo tài khoản hàng loạt (tên đăng nhập bỏ dấu + số, mật khẩu 6 số, BCrypt, chỉ trả một lần); đề gắn lớp → chỉ học sinh trong lớp thấy và làm được (`/user-data` + `checkCanStartExam`) | Tab **Lớp** (danh sách, tạo lớp), Chi tiết lớp (mã, học sinh, tạo tài khoản + xuất Excel, đề đã giao, đổi tên / xoá), "Giao cho lớp" ở Cài đặt đề; học sinh "Lớp của em" ở tab Cá nhân |
+| 7 | **XP, chuỗi ngày, bảng xếp hạng, sổ tay lỗi sai** | `ProgressStore`: XP = câu đúng ×10 (ôn tập ×2) + ôn lỗi đúng ×3; chuỗi ngày theo giờ VN; `/progress/leaderboard` (lớp / cả trường, tuần / tất cả, đồng điểm đồng hạng); sổ tay Leitner 5 hộp (1, 3, 7, 14 ngày), chỉ câu đã được xem lại; bảng `mistake_reviews`, `mistake_sync`, `study_days` | Bỏ số liệu giả (120 xu, 5 ngày); trang chủ hiện "Cấp N · X XP"; màn **Sổ tay lỗi sai** và **Bảng xếp hạng** mở từ Trang chủ |
+
+**Kiểm tra API** (mỗi bộ tự tạo và tự xoá dữ liệu thử, không đụng đề 9001):
+- Bước 1 (giờ + chống gian lận): hạn bài theo thời gian đề, bỏ qua thời gian app gửi, lưu số lần rời app, đánh dấu nộp trễ — đạt.
+- Bước 2 (TTS): 9 câu nghe mẫu đổi sang `tts:`; lời đọc rỗng → 400 — đạt.
+- Bước 3: thống kê câu, nhận xét (403 với học sinh, 404 khi sai đề) — 8/8.
+- Bước 4 (`step4_test.py`): sửa đề — 13/13 (403/401/400/404, ảnh cũ bị xoá, điểm cũ giữ nguyên, học sinh thấy đề mới).
+- Bước 5 (`step5_test.py`): 13/13, gồm **một lần gọi Gemini thật** (4 câu, 4 lựa chọn, có 1 câu nghe `tts:`, bản nháp tạo đề được).
+- Bước 6 (`step6_test.py`): lớp học — 32/32 (mã sai, vào lớp không phân biệt hoa thường, tạo tài khoản và đăng nhập được, đề riêng lớp ẩn với học sinh ngoài lớp và chặn khi bắt đầu, đổi mã, rời lớp, xoá lớp).
+- Bước 7 (`step7_test.py`): 24/24 (XP khớp dữ liệu, ôn sai về hộp 1, ôn đúng lên hộp và +3 XP, hộp 5 → thuộc, bảng xếp hạng chỉ học sinh, chưa vào lớp → cả trường, 403 khi học sinh xem lớp khác).
+
+**Chạy lại toàn bộ bộ kiểm tra sau giai đoạn 1:**
+
+```
+settings_test   46/46     deploy_test   20/20     auth_test   20/20
+newuser_test     9/9      media_test    21/21     cors_test    7/7
+db_drop_test     6/6      step3_test     8/8      step4_test  13/13
+step6_test      32/32     step7_test    24/24
+step1_test --quick  7/9  (2 trường hợp "nộp trễ" cần chờ 95 giây, bỏ qua ở chế độ --quick; chạy đủ thì đạt)
+```
+
+- **App web (backend thật, khổ 390px):**
+  - giáo viên: tab Lớp → tạo lớp (mã 6 ký tự) → tạo 2 tài khoản từ danh sách có số thứ tự "1. …" (bỏ số, tên đăng nhập không dấu, mật khẩu hiện một lần); "Giao cho lớp" ở Cài đặt đề hiện nút lưu khi đổi lựa chọn;
+  - học sinh: Trang chủ "Cấp 4 · 680 XP", "1 ngày liên tiếp", 2 nút Sổ tay lỗi sai / Bảng xếp hạng; sổ tay 6 câu ở hộp 1, ôn câu nghe (giọng máy) đúng → xanh, "+3 XP · lên hộp 2" kèm lời giải; bảng xếp hạng tuần 123 XP, đồng điểm đồng hạng, nhắc "chưa vào lớp"; tab Cá nhân nhập mã chữ thường → "Vào lớp thành công";
+  - **sửa thêm:** dòng bảng điểm (chạm để nhận xét) chứa nút "Cho làm lại" → web báo lỗi `<button>` lồng nhau. Đã chuyển "Cho làm lại" vào ô thao tác mở ra khi chạm dòng.
+  - Dữ liệu thử đã xoá; database về đúng số liệu ban đầu.
+- `tsc` / lint sạch.
+- **Lưu ý:** học sinh vào lớp thì "Lớp" trong hồ sơ đổi thành tên lớp vừa vào (lớp vào sau cùng).
+- **Chưa thử:** trên điện thoại thật (chặn chụp màn hình, giọng đọc TTS, chia sẻ file CSV). Chế độ mock không hỗ trợ lớp học / sổ tay / bảng xếp hạng.
+
+**Giai đoạn sau** (cần tài khoản dịch vụ hoặc việc lớn): đăng nhập Google, quên mật khẩu qua email (SMTP), Sentry, thông báo đẩy (cần dev build / FCM), chế độ thi trực tiếp kiểu Kahoot, chấm phát âm, thêm dạng câu hỏi, tài khoản phụ huynh, offline, CI/CD, giới hạn tần suất gọi API, đa ngôn ngữ, giao diện tối, admin quản lý giáo viên, ma trận đề / thẻ độ khó, AI chấm tự luận, gợi ý bài học.
+
 ## 3. Kế hoạch deploy
 
 ### 3.1. Kiến trúc mục tiêu

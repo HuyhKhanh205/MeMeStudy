@@ -20,6 +20,10 @@ export interface ExamSettings {
   shuffleQuestions: boolean;
   shuffleChoices: boolean;
   allowPractice: boolean;
+  /** Chặn chụp / quay màn hình khi làm bài (Android, iOS). */
+  preventScreenshot: boolean;
+  /** Tự nộp bài khi rời ứng dụng quá số lần này; 0 = chỉ ghi nhận. */
+  maxLeaves: number;
 }
 
 export interface ExamSettingsUpdate extends ExamSettings {
@@ -38,6 +42,12 @@ export interface SubmissionRow {
   totalQuestions: number;
   durationSeconds?: number | null;
   submittedAt: string;
+  /** Nộp sau khi hết giờ bao nhiêu giây (máy chủ tính). */
+  lateSeconds?: number;
+  /** Số lần rời ứng dụng trong lúc làm bài. */
+  leaveCount?: number;
+  /** Nhận xét của giáo viên cho bài làm. */
+  teacherComment?: string | null;
   /** Chỉ có ở danh sách "bài nộp gần đây". */
   examId?: number;
   examTitle?: string;
@@ -76,6 +86,15 @@ export interface ExamStats {
   lowestScore: number | null;
 }
 
+/** Thống kê một câu: số lượt trả lời, đúng, bỏ trống, số lượt chọn mỗi đáp án (theo id lựa chọn). */
+export interface QuestionStat {
+  questionId: number;
+  answered: number;
+  correct: number;
+  blank: number;
+  choiceCounts: Record<string, number>;
+}
+
 /** GET /exams/{id} */
 export interface ExamDetail {
   exam: ExamSummary;
@@ -83,4 +102,5 @@ export interface ExamDetail {
   stats: ExamStats;
   results: SubmissionRow[];
   questions: TeacherQuestion[];
+  questionStats?: QuestionStat[];
 }

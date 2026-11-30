@@ -12,6 +12,12 @@ CREATE DATABASE IF NOT EXISTS memestudy
 USE memestudy;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS study_days;
+DROP TABLE IF EXISTS mistake_sync;
+DROP TABLE IF EXISTS mistake_reviews;
+DROP TABLE IF EXISTS exam_classes;
+DROP TABLE IF EXISTS class_members;
+DROP TABLE IF EXISTS classes;
 DROP TABLE IF EXISTS attempt_answers;
 DROP TABLE IF EXISTS attempts;
 DROP TABLE IF EXISTS teacher_assignments;
@@ -90,7 +96,7 @@ CREATE TABLE questions (
   content VARCHAR(1000) NOT NULL,
   correct_index INT NOT NULL DEFAULT 0,
   correct_choice_id INT NOT NULL,
-  audio_url VARCHAR(255) DEFAULT NULL,
+  audio_url VARCHAR(1000) DEFAULT NULL,
   image_url VARCHAR(100) DEFAULT NULL,
   explanation VARCHAR(1000) DEFAULT NULL,
   CONSTRAINT fk_questions_exam FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE
@@ -118,6 +124,8 @@ CREATE TABLE exam_settings (
   shuffle_questions BOOLEAN NOT NULL DEFAULT FALSE,
   shuffle_choices BOOLEAN NOT NULL DEFAULT FALSE,
   allow_practice BOOLEAN NOT NULL DEFAULT TRUE,
+  prevent_screenshot BOOLEAN NOT NULL DEFAULT FALSE,
+  max_leaves INT NOT NULL DEFAULT 0,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_settings_exam FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -170,6 +178,9 @@ CREATE TABLE attempts (
   started_at VARCHAR(40) DEFAULT NULL,
   expires_at VARCHAR(40) DEFAULT NULL,
   submitted_at VARCHAR(40) NOT NULL,
+  late_seconds INT NOT NULL DEFAULT 0,
+  leave_count INT NOT NULL DEFAULT 0,
+  teacher_comment VARCHAR(1000) DEFAULT NULL,
   CONSTRAINT fk_attempts_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_attempts_season FOREIGN KEY (season_id) REFERENCES seasons(id) ON DELETE CASCADE,
   CONSTRAINT fk_attempts_round FOREIGN KEY (round_id) REFERENCES rounds(id) ON DELETE CASCADE,
@@ -186,6 +197,65 @@ CREATE TABLE attempt_answers (
   CONSTRAINT fk_attempt_answers_attempt FOREIGN KEY (attempt_id) REFERENCES attempts(id) ON DELETE CASCADE,
   CONSTRAINT fk_attempt_answers_question FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
   CONSTRAINT fk_attempt_answers_choice FOREIGN KEY (choice_id) REFERENCES question_choices(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 10. Lớp học: giáo viên tạo lớp, học sinh vào lớp bằng mã 6 ký tự
+CREATE TABLE classes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  code VARCHAR(12) NOT NULL UNIQUE,
+  teacher_id INT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_classes_teacher FOREIGN KEY (teacher_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 11. Học sinh trong lớp
+CREATE TABLE class_members (
+  class_id INT NOT NULL,
+  user_id INT NOT NULL,
+  joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (class_id, user_id),
+  CONSTRAINT fk_class_members_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+  CONSTRAINT fk_class_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 12. Đề giao cho lớp (đề không có dòng nào = mọi học sinh thấy)
+CREATE TABLE exam_classes (
+  exam_id INT NOT NULL,
+  class_id INT NOT NULL,
+  PRIMARY KEY (exam_id, class_id),
+  CONSTRAINT fk_exam_classes_exam FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+  CONSTRAINT fk_exam_classes_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. Sổ tay lỗi sai: câu học sinh làm sai, ôn theo hộp Leitner (1..5, đúng ở hộp 5 = thuộc)
+CREATE TABLE mistake_reviews (
+  user_id INT NOT NULL,
+  question_id INT NOT NULL,
+  box INT NOT NULL DEFAULT 1,
+  due_at BIGINT NOT NULL,
+  correct_reviews INT NOT NULL DEFAULT 0,
+  wrong_reviews INT NOT NULL DEFAULT 0,
+  last_reviewed_at BIGINT DEFAULT NULL,
+  mastered BOOLEAN NOT NULL DEFAULT FALSE,
+  PRIMARY KEY (user_id, question_id),
+  CONSTRAINT fk_mistakes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mistakes_question FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. Bài nộp đã đưa vào sổ tay lỗi sai tới đâu
+CREATE TABLE mistake_sync (
+  user_id INT PRIMARY KEY,
+  last_attempt_id INT NOT NULL DEFAULT 0,
+  CONSTRAINT fk_mistake_sync_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. Ngày có học (ôn lỗi sai) — cùng ngày nộp bài để tính chuỗi ngày liên tiếp
+CREATE TABLE study_days (
+  user_id INT NOT NULL,
+  day DATE NOT NULL,
+  PRIMARY KEY (user_id, day),
+  CONSTRAINT fk_study_days_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================

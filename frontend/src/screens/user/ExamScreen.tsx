@@ -5,13 +5,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import * as ScreenCapture from 'expo-screen-capture';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -89,7 +84,9 @@ export default function ExamScreen({ navigation, route }: Props) {
   const [questions] = useState<MockQuestionItem[]>(() => {
     const base = mockApi.getQuestionsForExam(exam.id);
     const ordered = exam.shuffleQuestions ? shuffled(base) : base;
-    return exam.shuffleChoices ? ordered.map((q) => ({ ...q, choices: shuffled(q.choices) })) : ordered;
+    return exam.shuffleChoices
+      ? ordered.map((q) => ({ ...q, choices: shuffled(q.choices) }))
+      : ordered;
   });
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -97,6 +94,9 @@ export default function ExamScreen({ navigation, route }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [startedAt] = useState(() => Date.now());
   const submittedRef = useRef(false);
+  // Chống gian lận: số lần rời ứng dụng (chuyển app / ẩn tab) trong lúc làm bài
+  const leaveCountRef = useRef(0);
+  const [leaveCount, setLeaveCount] = useState(0);
   // Bản "state" của submittedRef để bật/tắt chặn thoát (không đọc ref trong lúc render)
   const [submitted, setSubmitted] = useState(false);
   // Lượt thi đã tạo trên máy chủ: nộp lại sau lỗi mạng sẽ dùng lại, không tạo lượt mới
@@ -118,14 +118,14 @@ export default function ExamScreen({ navigation, route }: Props) {
   useEffect(() => {
     if (mode !== 'exam') return;
     const official = getRuntimeAttempts().filter(
-      (a) => a.roundId === roundId && a.examId === exam.id && (a.mode ?? 'exam') !== 'practice'
+      (a) => a.roundId === roundId && a.examId === exam.id && (a.mode ?? 'exam') !== 'practice',
     );
     const existingAttempt = official[0];
     if (existingAttempt && official.length >= (exam.maxAttempts ?? 1)) {
       submittedRef.current = true;
       void showAlert(
         'Bài thi đã hoàn thành',
-        'Bạn đã hoàn thành bài kiểm tra này. Hệ thống sẽ mở lại kết quả của bạn.'
+        'Bạn đã hoàn thành bài kiểm tra này. Hệ thống sẽ mở lại kết quả của bạn.',
       );
       (navigation.replace as any)('Result', {
         result: {
@@ -232,11 +232,19 @@ export default function ExamScreen({ navigation, route }: Props) {
       const attemptId = attemptIdRef.current ?? (await newAttempt());
       let result;
       try {
-        result = await mockApi.submitAttempt(attemptId, body, { durationSeconds, mode });
+        result = await mockApi.submitAttempt(attemptId, body, {
+          durationSeconds,
+          mode,
+          leaveCount: leaveCountRef.current,
+        });
       } catch (err) {
         // 404 = máy chủ không còn lượt thi này (vd. backend vừa khởi động lại) → tạo lượt mới, nộp lại 1 lần
         if (!(err instanceof ApiError) || err.status !== 404) throw err;
-        result = await mockApi.submitAttempt(await newAttempt(), body, { durationSeconds, mode });
+        result = await mockApi.submitAttempt(await newAttempt(), body, {
+          durationSeconds,
+          mode,
+          leaveCount: leaveCountRef.current,
+        });
       }
 
       // Thêm thông tin bài thi vào kết quả để màn Result sử dụng
@@ -252,7 +260,7 @@ export default function ExamScreen({ navigation, route }: Props) {
         await syncUserDataFromBackend();
         await showAlert(
           'Bài đã được nộp',
-          'Máy chủ đã nhận bài làm của bạn. Xem điểm trong mục Lịch sử nhé.'
+          'Máy chủ đã nhận bài làm của bạn. Xem điểm trong mục Lịch sử nhé.',
         );
         navigation.goBack();
         return;
@@ -262,15 +270,49 @@ export default function ExamScreen({ navigation, route }: Props) {
       void showAlert(
         'Chưa nộp được bài',
         `${e?.message || 'Có lỗi xảy ra khi nộp bài.'}
-Đáp án của bạn vẫn được giữ nguyên — kiểm tra kết nối mạng rồi bấm "Nộp bài" lần nữa.`
+Đáp án của bạn vẫn được giữ nguyên — kiểm tra kết nối mạng rồi bấm "Nộp bài" lần nữa.`,
       );
     }
   }, [answers, exam, mode, navigation, questions, roundId, startedAt]);
+
+  // Listener AppState cần bản submitExam mới nhất mà không đăng ký lại
+  const submitExamRef = useRef<(() => Promise<void>) | null>(null);
+  useEffect(() => {
+    submitExamRef.current = submitExam;
+  }, [submitExam]);
 
   const handleAutoSubmit = async () => {
     void showAlert('Hết giờ làm bài!', 'Thời gian đã hết, hệ thống sẽ tự động nộp bài.');
     await submitExam();
   };
+
+  // Chặn chụp / quay màn hình khi giáo viên bật (chỉ Android, iOS)
+  useEffect(() => {
+    if (!exam.preventScreenshot || mode !== 'exam' || Platform.OS === 'web') return;
+    void ScreenCapture.preventScreenCaptureAsync('exam').catch(() => undefined);
+    return () => {
+      void ScreenCapture.allowScreenCaptureAsync('exam').catch(() => undefined);
+    };
+  }, [exam.preventScreenshot, mode]);
+
+  // Đếm số lần rời ứng dụng; quá giới hạn của giáo viên thì tự nộp bài
+  useEffect(() => {
+    if (mode !== 'exam') return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'background' || submittedRef.current) return;
+      leaveCountRef.current += 1;
+      setLeaveCount(leaveCountRef.current);
+      const max = exam.maxLeaves ?? 0;
+      if (max > 0 && leaveCountRef.current > max) {
+        void showAlert(
+          'Bài đã được tự nộp',
+          `Bạn đã rời bài làm ${leaveCountRef.current} lần (giáo viên cho phép tối đa ${max} lần).`,
+        );
+        void submitExamRef.current?.();
+      }
+    });
+    return () => sub.remove();
+  }, [exam.maxLeaves, mode]);
 
   // Hạn giờ đếm ngược (đặt sau handleAutoSubmit để không dùng biến trước khi khai báo)
   const expiresAt = new Date(startedAt + exam.durationMinutes * 60_000).toISOString();
@@ -357,7 +399,10 @@ export default function ExamScreen({ navigation, route }: Props) {
             {audioUri ? (
               <View style={styles.audioTrack}>
                 <View
-                  style={[styles.audioTrackFill, { width: `${Math.round(audioClip.progress * 100)}%` }]}
+                  style={[
+                    styles.audioTrackFill,
+                    { width: `${Math.round(audioClip.progress * 100)}%` },
+                  ]}
                 />
               </View>
             ) : null}
@@ -430,18 +475,13 @@ export default function ExamScreen({ navigation, route }: Props) {
                     : 'alert-circle'
                 }
                 size={18}
-                color={
-                  selectedChoiceId === question.correctChoiceId ? '#16a34a' : '#dc2626'
-                }
+                color={selectedChoiceId === question.correctChoiceId ? '#16a34a' : '#dc2626'}
               />
               <Text
                 style={[
                   styles.explainTitle,
                   {
-                    color:
-                      selectedChoiceId === question.correctChoiceId
-                        ? '#16a34a'
-                        : '#dc2626',
+                    color: selectedChoiceId === question.correctChoiceId ? '#16a34a' : '#dc2626',
                   },
                 ]}
               >
@@ -571,9 +611,19 @@ export default function ExamScreen({ navigation, route }: Props) {
               </Text>
             </View>
 
-            <Text style={styles.infoMuted}>
-              Câu {currentIndex + 1}/{total}
-            </Text>
+            {leaveCount > 0 ? (
+              <Text
+                style={[styles.infoMuted, styles.leaveWarn]}
+                accessibilityLabel={`Đã rời bài làm ${leaveCount} lần`}
+              >
+                Rời bài {leaveCount}
+                {exam.maxLeaves ? `/${exam.maxLeaves}` : ''} lần
+              </Text>
+            ) : (
+              <Text style={styles.infoMuted}>
+                Câu {currentIndex + 1}/{total}
+              </Text>
+            )}
           </LinearGradient>
 
           {isLandscape ? (
@@ -777,6 +827,9 @@ const styles = StyleSheet.create({
     padding: 12,
     alignItems: 'center',
     gap: 6,
+  },
+  leaveWarn: {
+    color: '#b91c1c',
   },
   questionImage: {
     width: '100%',

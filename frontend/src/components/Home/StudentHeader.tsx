@@ -65,7 +65,10 @@ export default function StudentHeader({ student, onPressProfile }: Props) {
           <View style={styles.statsRow}>
             <View style={[styles.statChip, styles.coinChip]}>
               <Ionicons name="star" size={15} color="#eab308" />
-              <Text style={styles.statChipText}>{student.coins} xu</Text>
+              <Text style={styles.statChipText}>
+                {student.level ? `Cấp ${student.level} · ` : ''}
+                {student.coins} XP
+              </Text>
             </View>
             <View style={[styles.statChip, styles.streakChip]}>
               <Ionicons name="flame" size={16} color="#f97316" />
@@ -235,4 +238,3 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '-12deg' }],
   },
 });
-

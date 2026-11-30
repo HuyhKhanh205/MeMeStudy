@@ -57,6 +57,8 @@ export interface AttemptResult {
   reviewHidden?: boolean;
   scoreAvailableAt?: string | null;
   reviewAvailableAt?: string | null;
+  /** Nhận xét của giáo viên. */
+  teacherComment?: string | null;
   attemptId: number;
   roundId: number;
   roundTitle: string;

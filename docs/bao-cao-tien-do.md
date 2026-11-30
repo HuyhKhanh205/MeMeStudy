@@ -63,13 +63,14 @@ Lịch sử merge: PR #1 (27/10) → #2 (05/11) → #3 Khanh (06/11) → #4 + me
 - Làm bài theo Figma Style A: đồng hồ đếm ngược tự nộp, thanh bước, câu nghe/hình, hỏi lại khi thoát giữa chừng.
 - Kết quả: điểm, sao, thời gian, đúng/sai, **xem lại đáp án và giải thích từng câu**, **hỏi Cú AI giải thích riêng từng câu sai** (AI basic).
 - Lịch sử kết quả; Cá nhân: thông tin, **sửa hồ sơ**, **đổi mật khẩu**, đăng xuất; popup thông báo trong app.
-- Giáo viên/Admin (giao diện tối giản, 4 tab — 30/11): Tổng quan số liệu + bài nộp gần đây, danh sách đề và **bảng điểm từng học sinh theo đề**, ngân hàng câu hỏi có tìm kiếm / lọc, tài khoản (đổi mật khẩu), **cài đặt đề** (thời gian, ẩn/hiện, giờ mở/đóng, xem điểm / xem lại, số lần làm, xáo trộn, ôn tập, nhân bản, cho làm lại — máy chủ kiểm tra), **soạn đề kiểm tra** (thủ công hoặc nhờ Gemini đọc file) **có gắn ảnh / audio cho từng câu** (30/11), xoá đề đã tạo.
+- **Mở rộng (30/11):** XP / cấp độ / chuỗi ngày tính thật, **sổ tay lỗi sai** ôn theo hộp Leitner, **bảng xếp hạng** (lớp / cả trường, tuần / tất cả), **vào lớp bằng mã**, câu nghe đọc bằng **giọng máy (TTS)**, **chống gian lận** (đếm lần rời app, chặn chụp màn hình), nhận xét của giáo viên ở màn Kết quả.
+- Giáo viên/Admin (giao diện tối giản, 5 tab — 30/11): Tổng quan số liệu + bài nộp gần đây, danh sách đề và **bảng điểm từng học sinh theo đề**, ngân hàng câu hỏi có tìm kiếm / lọc, tài khoản (đổi mật khẩu), **cài đặt đề** (thời gian, ẩn/hiện, giờ mở/đóng, xem điểm / xem lại, số lần làm, xáo trộn, ôn tập, nhân bản, cho làm lại — máy chủ kiểm tra), **soạn đề kiểm tra** (thủ công, nhờ Gemini đọc file hoặc **Gemini soạn đề theo chủ đề**) **có gắn ảnh / audio / lời đọc cho từng câu** (30/11), **sửa câu hỏi sau khi tạo**, xoá đề đã tạo; **thống kê từng câu**, **xuất bảng điểm Excel**, **nhận xét bài làm**; **lớp học** (mã tham gia, tạo tài khoản hàng loạt, giao đề cho lớp).
 
 **Backend (Java)**
-- API: `POST /auth/login`, `POST /auth/register`, `GET /auth/me`, `GET /auth/profile`, `PUT /auth/profile`, `PUT /auth/password`, `GET /rounds`, `GET /rounds/{id}`, `POST /rounds/{id}/attempts`, `POST /attempts/{id}/submit`, `GET /attempts`, `GET /attempts/{id}/review`, `GET /questions`, `GET /user-data`, `GET /health`, **`POST /ai/explain`**, **`GET /ai/status`** (AI basic), **`GET/POST /exams`**, **`POST /exams/import`**, **`DELETE /exams/{id}`** (giáo viên tải đề lên bằng Gemini).
+- API: `POST /auth/login`, `POST /auth/register`, `GET /auth/me`, `GET /auth/profile`, `PUT /auth/profile`, `PUT /auth/password`, `GET /rounds`, `GET /rounds/{id}`, `POST /rounds/{id}/attempts`, `POST /attempts/{id}/submit`, `GET /attempts`, `GET /attempts/{id}/review`, `GET /questions`, `GET /user-data`, `GET /health`, **`POST /ai/explain`**, **`GET /ai/status`** (AI basic), **`GET/POST /exams`**, **`POST /exams/import`**, **`DELETE /exams/{id}`** (giáo viên tải đề lên bằng Gemini); thêm 30/11: `POST /exams/generate`, `PUT /exams/{id}/questions`, `GET/PUT /exams/{id}/classes`, `PUT /exams/{id}/attempts/{attemptId}/comment`, `/classes/...` (lớp học), `/progress`, `/progress/leaderboard`, `/progress/mistakes` (xem README).
 - JWT, CORS filter, kết nối MariaDB qua JDBC (đọc `db.properties` hoặc biến môi trường), tự khởi tạo bảng nếu chưa có.
 
-**Database**: `database/memestudy_mariadb.sql` — 9 bảng (`users`, `seasons`, `rounds`, `exams`, `questions`, `question_choices`, `teacher_assignments`, `attempts`, `attempt_answers`) + dữ liệu mẫu.
+**Database**: `database/memestudy_mariadb.sql` — 9 bảng gốc (`users`, `seasons`, `rounds`, `exams`, `questions`, `question_choices`, `teacher_assignments`, `attempts`, `attempt_answers`) + dữ liệu mẫu; thêm 30/11: `question_media`, `exam_settings`, `classes`, `class_members`, `exam_classes`, `mistake_reviews`, `mistake_sync`, `study_days` (backend tự tạo cho database cũ).
 
 ## 6. Tiến độ theo kế hoạch FE (docs/ke-hoach-fe.md)
 
@@ -114,6 +115,6 @@ Phần backend (bước 1.2–1.4 và một phần 2.1 trong kế hoạch tổng
 | 2 | EAS build APK + link tải; host bản web; deploy backend (hoặc ngrok) | Khánh (APK) · Thi (backend/web) |
 | 3 | Test trên điện thoại thật + chụp ảnh/quay video minh chứng (dọc, ngang, tablet) | Cả hai |
 | 4 | Viết lại README (cách chạy, tài khoản demo, link APK/web, ảnh chụp) | Cả hai |
-| 5 | Admin CRUD câu hỏi/đề (nếu còn thời gian) | Khánh |
+| 5 | ~~Admin CRUD câu hỏi/đề~~ ✅ Giáo viên tạo / sửa / nhân bản / xoá đề (30/11) | — |
 | 6 | ~~Sửa 9 lỗi lint, chuyển JWT secret sang biến môi trường~~ ✅ Đã xong (26/11 và 30/11) | — |
 | 7 | Chuẩn bị phần giải thích code: mỗi người phần mình (đề yêu cầu) | Cả hai |

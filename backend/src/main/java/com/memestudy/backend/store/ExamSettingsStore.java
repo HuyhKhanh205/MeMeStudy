@@ -58,10 +58,13 @@ public final class ExamSettingsStore {
             Long reviewAt,
             boolean shuffleQuestions,
             boolean shuffleChoices,
-            boolean allowPractice) {
+            boolean allowPractice,
+            boolean preventScreenshot,
+            int maxLeaves) {
 
         public static Settings defaults(int examId) {
-            return new Settings(examId, true, null, null, 1, SCORE_IMMEDIATE, REVIEW_IMMEDIATE, null, false, false, true);
+            return new Settings(examId, true, null, null, 1, SCORE_IMMEDIATE, REVIEW_IMMEDIATE, null, false, false, true,
+                    false, 0);
         }
 
         /** Đề đang cho làm bài chính thức: đang hiện và trong khung giờ mở. */
@@ -114,6 +117,8 @@ public final class ExamSettingsStore {
             m.put("shuffleQuestions", shuffleQuestions);
             m.put("shuffleChoices", shuffleChoices);
             m.put("allowPractice", allowPractice);
+            m.put("preventScreenshot", preventScreenshot);
+            m.put("maxLeaves", maxLeaves);
             return m;
         }
 
@@ -182,11 +187,13 @@ public final class ExamSettingsStore {
     public static void save(Connection conn, Settings s) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
                 "INSERT INTO exam_settings (exam_id, visible, open_at, close_at, max_attempts, score_policy, review_policy, review_at,"
-                        + " shuffle_questions, shuffle_choices, allow_practice) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                        + " shuffle_questions, shuffle_choices, allow_practice, prevent_screenshot, max_leaves)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                         + " ON DUPLICATE KEY UPDATE visible = VALUES(visible), open_at = VALUES(open_at), close_at = VALUES(close_at),"
                         + " max_attempts = VALUES(max_attempts), score_policy = VALUES(score_policy), review_policy = VALUES(review_policy),"
                         + " review_at = VALUES(review_at), shuffle_questions = VALUES(shuffle_questions),"
-                        + " shuffle_choices = VALUES(shuffle_choices), allow_practice = VALUES(allow_practice)")) {
+                        + " shuffle_choices = VALUES(shuffle_choices), allow_practice = VALUES(allow_practice),"
+                        + " prevent_screenshot = VALUES(prevent_screenshot), max_leaves = VALUES(max_leaves)")) {
             ps.setInt(1, s.examId());
             ps.setBoolean(2, s.visible());
             setLong(ps, 3, s.openAt());
@@ -198,6 +205,8 @@ public final class ExamSettingsStore {
             ps.setBoolean(9, s.shuffleQuestions());
             ps.setBoolean(10, s.shuffleChoices());
             ps.setBoolean(11, s.allowPractice());
+            ps.setBoolean(12, s.preventScreenshot());
+            ps.setInt(13, s.maxLeaves());
             ps.executeUpdate();
         }
     }
@@ -226,8 +235,22 @@ public final class ExamSettingsStore {
                 getLong(rs, "review_at"),
                 rs.getBoolean("shuffle_questions"),
                 rs.getBoolean("shuffle_choices"),
-                rs.getBoolean("allow_practice"));
+                rs.getBoolean("allow_practice"),
+                rs.getBoolean("prevent_screenshot"),
+                Math.max(0, rs.getInt("max_leaves")));
     }
+
+    /** Cột thêm sau (database đã có bảng exam_settings từ trước). */
+    public static final String[] MIGRATIONS = {
+        "ALTER TABLE exam_settings ADD COLUMN IF NOT EXISTS prevent_screenshot BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE exam_settings ADD COLUMN IF NOT EXISTS max_leaves INT NOT NULL DEFAULT 0",
+        // Bài làm: giây nộp trễ (máy chủ tự tính), số lần rời ứng dụng, nhận xét của giáo viên
+        "ALTER TABLE attempts ADD COLUMN IF NOT EXISTS late_seconds INT NOT NULL DEFAULT 0",
+        "ALTER TABLE attempts ADD COLUMN IF NOT EXISTS leave_count INT NOT NULL DEFAULT 0",
+        "ALTER TABLE attempts ADD COLUMN IF NOT EXISTS teacher_comment VARCHAR(1000) DEFAULT NULL",
+        // Lời đọc bằng giọng máy lưu dạng "tts:<nội dung>" trong audio_url → cần dài hơn 255 ký tự
+        "ALTER TABLE questions MODIFY audio_url VARCHAR(1000) DEFAULT NULL",
+    };
 
     /** DDL dùng cho script SQL và tự tạo bảng ở database cũ. */
     public static final String DDL = "CREATE TABLE IF NOT EXISTS exam_settings ("
@@ -242,6 +265,8 @@ public final class ExamSettingsStore {
             + " shuffle_questions BOOLEAN NOT NULL DEFAULT FALSE,"
             + " shuffle_choices BOOLEAN NOT NULL DEFAULT FALSE,"
             + " allow_practice BOOLEAN NOT NULL DEFAULT TRUE,"
+            + " prevent_screenshot BOOLEAN NOT NULL DEFAULT FALSE,"
+            + " max_leaves INT NOT NULL DEFAULT 0,"
             + " updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
             + " CONSTRAINT fk_settings_exam FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";

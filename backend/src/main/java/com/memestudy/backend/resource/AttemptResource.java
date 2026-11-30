@@ -97,7 +97,21 @@ public class AttemptResource {
         // Thang điểm 100 theo tỉ lệ câu đúng (đề 10 câu: mỗi câu 10 điểm; đề giáo viên tải lên có thể khác 10 câu)
         int score = (int) Math.round(correctCount * 100.0 / totalQuestions);
         String submittedAt = Instant.now().toString();
+        // Thời gian làm bài do MÁY CHỦ tính (lúc bắt đầu → lúc nộp), không tin số app gửi lên.
+        // Nộp quá giờ quá 30 giây (bù độ trễ mạng) vẫn nhận nhưng ghi số giây trễ để giáo viên thấy.
+        long nowMs = System.currentTimeMillis();
         Integer durationSecs = body != null && body.getDurationSeconds() != null ? body.getDurationSeconds() : 420;
+        int lateSecs = 0;
+        try {
+            long started = Instant.parse(attempt.getStartedAt()).toEpochMilli();
+            long expires = Instant.parse(attempt.getExpiresAt()).toEpochMilli();
+            durationSecs = (int) Math.max(0, (nowMs - started) / 1000);
+            long over = (nowMs - expires) / 1000 - 30;
+            lateSecs = (int) Math.max(0, over);
+        } catch (Exception ignored) {
+            // lượt thi cũ không có mốc giờ → giữ số app gửi
+        }
+        int leaves = body != null && body.getLeaveCount() != null ? Math.max(0, Math.min(999, body.getLeaveCount())) : 0;
         // Chế độ lấy từ lúc bắt đầu (máy chủ đã kiểm tra quyền), không tin giá trị app gửi lúc nộp
         String mode = attempt.getMode() != null ? attempt.getMode() : "exam";
 
@@ -118,6 +132,8 @@ public class AttemptResource {
                 mode,
                 review
         );
+        result.setLateSeconds(lateSecs);
+        result.setLeaveCount(leaves);
 
         InMemoryStore.addResultForUser(attempt.getUserId(), result);
         // Trả về theo cài đặt đề: chưa tới lúc xem điểm / xem lại thì che (bài vẫn được lưu đầy đủ)

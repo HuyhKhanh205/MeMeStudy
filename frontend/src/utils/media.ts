@@ -9,10 +9,16 @@ import { config } from './config';
  */
 export function resolveMediaUri(ref?: string | null): string | null {
   if (!ref) return null;
+  if (ref.startsWith('tts:')) return ref; // lời đọc bằng giọng máy — useAudioClip đọc bằng expo-speech
   const m = /^media:(\d+)$/.exec(ref.trim());
   if (m) return `${config.apiUrl.replace(/\/+$/, '')}/media/${m[1]}`;
   if (/^(https?:|data:|blob:|file:)/i.test(ref)) return ref;
   return null;
+}
+
+/** "tts:Hello" → "Hello"; không phải lời đọc → null. */
+export function speechTextOf(ref?: string | null): string | null {
+  return ref && ref.startsWith('tts:') ? ref.slice(4) : null;
 }
 
 /** Ảnh mẫu cũ dùng tên emoji có sẵn trong app (vd. "books", "fish"). */
