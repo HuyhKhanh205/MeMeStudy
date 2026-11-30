@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import QuestionPreview from '../../components/teacher/QuestionPreview';
 import { StatusBadge } from '../../components/teacher/form';
 import {
@@ -28,11 +28,13 @@ import {
   useDuplicateExamMutation,
   useGetExamDetailQuery,
   useResetAttemptMutation,
+  useSaveAttemptCommentMutation,
   useUpdateExamSettingsMutation,
 } from '../../store/api';
 import type { ExamDetail, SubmissionRow } from '../../types';
 import { colors, spacing } from '../../theme';
 import { confirm, showAlert } from '../../utils/confirm';
+import { buildCsv, safeFileName, shareCsv } from '../../utils/exportCsv';
 
 type Props = NativeStackScreenProps<TeacherStackParamList, 'ExamDetail'>;
 type Tab = 'results' | 'questions';
@@ -53,6 +55,8 @@ function settingBadges({ settings: s, exam }: ExamDetail): string[] {
   if (s.reviewPolicy === 'AFTER_TIME') out.push(`Xem lại từ ${t(s.reviewAt)}`);
   if (s.shuffleQuestions || s.shuffleChoices) out.push('Xáo trộn');
   if (!s.allowPractice) out.push('Không ôn tập');
+  if (s.preventScreenshot) out.push('Chặn chụp màn hình');
+  if (s.maxLeaves > 0) out.push(`Tự nộp khi rời > ${s.maxLeaves} lần`);
   return out;
 }
 
@@ -98,6 +102,10 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
   const [duplicateExam, duplicateState] = useDuplicateExamMutation();
   const [resetAttempt] = useResetAttemptMutation();
   const [tab, setTab] = useState<Tab>('results');
+  const [saveComment, commentState] = useSaveAttemptCommentMutation();
+  // Đang viết nhận xét cho bài làm nào (null = không mở ô nhận xét)
+  const [commentFor, setCommentFor] = useState<SubmissionRow | null>(null);
+  const [commentText, setCommentText] = useState('');
 
   if (isLoading) {
     return (
@@ -167,6 +175,74 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
     }
   };
 
+  const openComment = (r: SubmissionRow) => {
+    setCommentFor(r);
+    setCommentText(r.teacherComment ?? '');
+  };
+
+  const submitComment = async () => {
+    if (!commentFor) return;
+    const result = await saveComment({
+      examId: exam.id,
+      attemptId: commentFor.attemptId,
+      comment: commentText,
+    });
+    if ('error' in result && result.error) {
+      void showAlert('Không lưu được', queryErrorMessage(result.error) ?? 'Có lỗi xảy ra.');
+      return;
+    }
+    setCommentFor(null);
+  };
+
+  /** Xuất bảng điểm ra file CSV (mở được bằng Excel). */
+  const exportResults = async () => {
+    const header = [
+      'STT',
+      'Họ và tên',
+      'Lớp',
+      'Điểm',
+      'Số câu đúng',
+      'Tổng số câu',
+      'Thời gian làm (giây)',
+      'Nộp lúc',
+      'Nộp trễ (phút)',
+      'Số lần rời app',
+      'Nhận xét',
+    ];
+    const rows = results.map((r, i) => [
+      i + 1,
+      r.studentName,
+      r.className ?? '',
+      r.score,
+      r.correctCount,
+      r.totalQuestions,
+      r.durationSeconds ?? '',
+      formatDateTime(r.submittedAt),
+      r.lateSeconds ? Math.ceil(r.lateSeconds / 60) : 0,
+      r.leaveCount ?? 0,
+      r.teacherComment ?? '',
+    ]);
+    const summary = [
+      [],
+      ['Đề', exam.title],
+      ['Vòng', exam.roundTitle],
+      ['Số bài nộp', stats.submissionCount],
+      ['Điểm trung bình', stats.averageScore ?? ''],
+      ['Cao nhất', stats.highestScore ?? ''],
+      ['Thấp nhất', stats.lowestScore ?? ''],
+    ];
+    try {
+      await shareCsv(
+        `bang-diem-${safeFileName(exam.title)}`,
+        buildCsv([header, ...rows, ...summary]),
+      );
+    } catch (e) {
+      void showAlert('Không xuất được file', e instanceof Error ? e.message : 'Có lỗi xảy ra.');
+    }
+  };
+
+  const statsById = new Map((data.questionStats ?? []).map((st) => [st.questionId, st]));
+
   const allowRetake = async (r: SubmissionRow) => {
     const ok = await confirm(
       'Cho làm lại?',
@@ -218,11 +294,24 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
             disabled={updateState.isLoading}
           />
         ) : null}
+        {isTeacherExam ? (
+          <ActionButton
+            icon="create-outline"
+            label="Sửa câu hỏi"
+            onPress={() => navigation.navigate('ExamEdit', { examId: exam.id })}
+          />
+        ) : null}
         <ActionButton
           icon="copy-outline"
           label={duplicateState.isLoading ? 'Đang nhân bản…' : 'Nhân bản'}
           onPress={() => void duplicate()}
           disabled={duplicateState.isLoading}
+        />
+        <ActionButton
+          icon="download-outline"
+          label="Xuất Excel"
+          onPress={() => void exportResults()}
+          disabled={results.length === 0}
         />
       </View>
 
@@ -269,32 +358,66 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
                   `đúng ${r.correctCount}/${r.totalQuestions}`,
                   formatDuration(r.durationSeconds),
                   formatDateTime(r.submittedAt),
+                  r.lateSeconds ? `nộp trễ ${Math.ceil(r.lateSeconds / 60)} phút` : '',
+                  r.leaveCount ? `rời app ${r.leaveCount} lần` : '',
+                  r.teacherComment ? 'đã nhận xét' : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')}
-                trailing={
-                  <View style={styles.trailing}>
-                    <ScoreBadge score={r.score} />
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Cho ${r.studentName} làm lại`}
-                      onPress={() => void allowRetake(r)}
-                      hitSlop={8}
-                      style={({ pressed }) => [styles.iconBtn, pressed && styles.dim]}
-                    >
-                      <Ionicons name="refresh" size={18} color={colors.textMuted} />
-                    </Pressable>
-                  </View>
-                }
-                accessibilityLabel={`Hạng ${i + 1}: ${r.studentName}, ${r.score} điểm, đúng ${r.correctCount} trên ${r.totalQuestions} câu`}
+                // Không đặt nút con trong dòng (web cấm <button> lồng nhau): cho làm lại nằm trong ô thao tác
+                trailing={<ScoreBadge score={r.score} />}
+                onPress={() => openComment(r)}
+                accessibilityLabel={`Hạng ${i + 1}: ${r.studentName}, ${r.score} điểm, đúng ${r.correctCount} trên ${r.totalQuestions} câu. Chạm để nhận xét hoặc cho làm lại`}
               />
             ))}
           </RowGroup>
         )
-      ) : questions.length === 0 ? (
+      ) : null}
+
+      {tab === 'results' && commentFor ? (
+        <View style={styles.commentBox}>
+          <Text style={styles.commentTitle}>Nhận xét cho {commentFor.studentName}</Text>
+          <Text style={teacherStyles.muted}>
+            Học sinh thấy nhận xét ở màn Kết quả của bài này. “Cho làm lại” xoá bài làm này.
+          </Text>
+          <TextInput
+            style={styles.commentInput}
+            value={commentText}
+            onChangeText={setCommentText}
+            placeholder="Vd: Em làm tốt phần từ vựng, cần ôn lại thì hiện tại đơn."
+            placeholderTextColor={colors.textMuted}
+            multiline
+            maxLength={1000}
+            accessibilityLabel={`Nhận xét cho ${commentFor.studentName}`}
+          />
+          <View style={styles.actions}>
+            <ActionButton
+              icon="checkmark"
+              label={commentState.isLoading ? 'Đang lưu…' : 'Lưu nhận xét'}
+              primary
+              onPress={() => void submitComment()}
+              disabled={commentState.isLoading}
+            />
+            <ActionButton
+              icon="refresh"
+              label="Cho làm lại"
+              onPress={() => {
+                const r = commentFor;
+                setCommentFor(null);
+                void allowRetake(r);
+              }}
+            />
+            <ActionButton icon="close" label="Đóng" onPress={() => setCommentFor(null)} />
+          </View>
+        </View>
+      ) : null}
+
+      {tab === 'results' ? null : questions.length === 0 ? (
         <EmptyState icon="list-outline" title="Đề chưa có câu hỏi" />
       ) : (
-        questions.map((q, i) => <QuestionPreview key={q.id} question={q} index={i} />)
+        questions.map((q, i) => (
+          <QuestionPreview key={q.id} question={q} index={i} stats={statsById.get(q.id)} />
+        ))
       )}
 
       {isTeacherExam ? (
@@ -334,6 +457,29 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: 'center',
   },
+  commentBox: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.surface,
+  },
+  commentTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  commentInput: {
+    minHeight: 80,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    padding: spacing.sm,
+    fontSize: 15,
+    color: colors.text,
+    textAlignVertical: 'top',
+  },
   badges: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -367,17 +513,6 @@ const styles = StyleSheet.create({
   },
   actionTextPrimary: {
     color: colors.white,
-  },
-  trailing: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  iconBtn: {
-    width: 32,
-    height: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   deleteBtn: {
     flexDirection: 'row',

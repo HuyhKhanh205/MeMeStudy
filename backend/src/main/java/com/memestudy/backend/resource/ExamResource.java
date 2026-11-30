@@ -8,6 +8,7 @@ import com.memestudy.backend.model.ApiResponse;
 import com.memestudy.backend.model.RoundDto;
 import com.memestudy.backend.model.UserDto;
 import com.memestudy.backend.security.JwtUtil;
+import com.memestudy.backend.store.ClassStore;
 import com.memestudy.backend.store.InMemoryStore;
 import com.memestudy.backend.store.ExamSettingsStore;
 import com.memestudy.backend.store.MediaStore;
@@ -36,8 +37,10 @@ import java.util.Map;
  *
  * GET    /api/exams           → danh sách bài thi (source = ROUND | TEACHER)
  * POST   /api/exams/import    body { fileName, mimeType, dataBase64 } → Gemini đọc file, trả bản nháp (chưa lưu)
+ * POST   /api/exams/generate  body { topic, count, level?, listening?, notes? } → Gemini soạn đề mới (bản nháp)
  * POST   /api/exams           body { roundId, title, durationMinutes, deadline?, questions[] } → lưu đề + giao cho học sinh
  * DELETE /api/exams/{id}      → xoá đề giáo viên tải lên
+ * GET/PUT /api/exams/{id}/classes  { classIds } → đề giao cho lớp nào (rỗng = mọi học sinh)
  *
  * Tất cả đều cần đăng nhập bằng tài khoản TEACHER hoặc ADMIN.
  */
@@ -60,6 +63,26 @@ public class ExamResource {
         public void setMimeType(String mimeType) { this.mimeType = mimeType; }
         public String getDataBase64() { return dataBase64; }
         public void setDataBase64(String dataBase64) { this.dataBase64 = dataBase64; }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class GenerateRequest {
+        private String topic;
+        private Integer count;
+        private String level;
+        private Boolean listening;
+        private String notes;
+
+        public String getTopic() { return topic; }
+        public void setTopic(String topic) { this.topic = topic; }
+        public Integer getCount() { return count; }
+        public void setCount(Integer count) { this.count = count; }
+        public String getLevel() { return level; }
+        public void setLevel(String level) { this.level = level; }
+        public Boolean getListening() { return listening; }
+        public void setListening(Boolean listening) { this.listening = listening; }
+        public String getNotes() { return notes; }
+        public void setNotes(String notes) { this.notes = notes; }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -129,6 +152,73 @@ public class ExamResource {
         }
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class ClassesRequest {
+        private List<Integer> classIds;
+        public List<Integer> getClassIds() { return classIds; }
+        public void setClassIds(List<Integer> classIds) { this.classIds = classIds; }
+    }
+
+    /** Đề đang giao cho lớp nào (rỗng = mọi học sinh). */
+    @GET
+    @Path("/{id}/classes")
+    public Response examClasses(@PathParam("id") int id, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        try {
+            return Response.ok(ApiResponse.ok(Map.of("classIds", ClassStore.classIdsOf(id)))).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] exam classes error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không đọc được lớp của đề.");
+        }
+    }
+
+    /** Giao đề cho các lớp (chỉ lớp mình quản lý). Danh sách rỗng = mọi học sinh thấy. */
+    @PUT
+    @Path("/{id}/classes")
+    public Response setExamClasses(@PathParam("id") int id, ClassesRequest body,
+                                   @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        List<Integer> ids = body == null || body.getClassIds() == null ? List.of() : body.getClassIds();
+        if (ids.size() > 50) return error(Response.Status.BAD_REQUEST, "Tối đa 50 lớp.");
+        try {
+            if (TeacherStore.examDetail(id) == null) return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
+            UserDto me = currentUser(authHeader);
+            for (Integer cid : ids) {
+                if (cid == null || !ClassStore.canManage(me, cid)) {
+                    return error(Response.Status.BAD_REQUEST, "Có lớp không tồn tại hoặc không phải lớp của bạn.");
+                }
+            }
+            ClassStore.setExamClasses(id, ids);
+            return Response.ok(ApiResponse.ok(Map.of("classIds", ClassStore.classIdsOf(id)))).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] set exam classes error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không lưu được lớp của đề.");
+        }
+    }
+
+    /** Gemini soạn đề theo chủ đề → bản nháp (chưa lưu), giáo viên xem lại rồi tạo đề như khi tải file. */
+    @POST
+    @Path("/generate")
+    public Response generate(GenerateRequest body, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        if (body == null) return error(Response.Status.BAD_REQUEST, "Thiếu chủ đề.");
+        try {
+            Map<String, Object> draft = ExamImportService.generate(body.getTopic(),
+                    body.getCount() == null ? 10 : body.getCount(), body.getLevel(),
+                    Boolean.TRUE.equals(body.getListening()), body.getNotes());
+            return Response.ok(ApiResponse.ok(draft)).build();
+        } catch (ExamImportService.ImportException e) {
+            return Response.status(e.getStatus()).entity(ApiResponse.error(e.getMessage())).build();
+        }
+    }
+
     @POST
     public Response createExam(CreateRequest body, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         Response denied = requireTeacher(authHeader);
@@ -154,58 +244,10 @@ public class ExamResource {
         if (deadline.isEmpty()) deadline = LocalDate.now().plusDays(7).format(DEADLINE_FORMAT);
         if (deadline.length() > 20) deadline = deadline.substring(0, 20);
 
-        // Kiểm tra lại từng câu (không tin dữ liệu gửi lên, dù đã qua AI và giáo viên)
-        List<DraftQuestion> questions = new ArrayList<>();
-        List<DraftQuestion> input = body.getQuestions() == null ? List.of() : body.getQuestions();
-        if (input.isEmpty()) return error(Response.Status.BAD_REQUEST, "Đề cần ít nhất 1 câu hỏi.");
-        if (input.size() > ExamImportService.MAX_QUESTIONS) {
-            return error(Response.Status.BAD_REQUEST, "Đề tối đa " + ExamImportService.MAX_QUESTIONS + " câu.");
-        }
-        for (int i = 0; i < input.size(); i++) {
-            DraftQuestion q = input.get(i);
-            String label = "Câu " + (i + 1) + ": ";
-            String content = q == null || q.getContent() == null ? "" : q.getContent().trim();
-            if (content.isEmpty()) return error(Response.Status.BAD_REQUEST, label + "thiếu nội dung.");
-            if (content.length() > 1000) return error(Response.Status.BAD_REQUEST, label + "nội dung quá dài (tối đa 1000 ký tự).");
-            List<String> choices = new ArrayList<>();
-            for (String c : q.getChoices() == null ? List.<String>of() : q.getChoices()) {
-                String text = c == null ? "" : c.trim();
-                if (text.isEmpty()) return error(Response.Status.BAD_REQUEST, label + "có lựa chọn bị trống.");
-                if (text.length() > 500) return error(Response.Status.BAD_REQUEST, label + "lựa chọn quá dài (tối đa 500 ký tự).");
-                choices.add(text);
-            }
-            if (choices.size() < 2 || choices.size() > 4) {
-                return error(Response.Status.BAD_REQUEST, label + "cần từ 2 đến 4 lựa chọn.");
-            }
-            Integer correct = q.getCorrectIndex();
-            if (correct == null || correct < 0 || correct >= choices.size()) {
-                return error(Response.Status.BAD_REQUEST, label + "chưa chọn đáp án đúng.");
-            }
-            String explanation = q.getExplanation() == null ? "" : q.getExplanation().trim();
-            if (explanation.length() > 1000) explanation = explanation.substring(0, 1000);
-
-            // Ảnh / audio: chỉ nhận "media:<id>" đã tải lên qua POST /media và đúng loại file
-            String imageUrl;
-            String audioUrl;
-            try {
-                imageUrl = checkMediaRef(q.getImageUrl(), MediaStore.KIND_IMAGE);
-                audioUrl = checkMediaRef(q.getAudioUrl(), MediaStore.KIND_AUDIO);
-            } catch (IllegalArgumentException bad) {
-                return error(Response.Status.BAD_REQUEST, label + bad.getMessage());
-            } catch (java.sql.SQLException dbError) {
-                System.err.println("[MariaDB] checkMediaRef error: " + dbError.getMessage());
-                return error(Response.Status.INTERNAL_SERVER_ERROR, "Không kiểm tra được file đính kèm. Thử lại nhé.");
-            }
-
-            DraftQuestion clean = new DraftQuestion();
-            clean.setContent(content);
-            clean.setChoices(choices);
-            clean.setCorrectIndex(correct);
-            clean.setExplanation(explanation);
-            clean.setImageUrl(imageUrl);
-            clean.setAudioUrl(audioUrl);
-            questions.add(clean);
-        }
+        Object checked = validateQuestions(body.getQuestions());
+        if (checked instanceof Response invalid) return invalid;
+        @SuppressWarnings("unchecked")
+        List<DraftQuestion> questions = (List<DraftQuestion>) checked;
 
         UserDto teacher = currentUser(authHeader);
         try {
@@ -313,7 +355,9 @@ public class ExamResource {
         ExamSettingsStore.Settings settings = new ExamSettingsStore.Settings(id, visible, openAt, closeAt, maxAttempts,
                 score, review, reviewAt,
                 Boolean.TRUE.equals(body.getShuffleQuestions()), Boolean.TRUE.equals(body.getShuffleChoices()),
-                body.getAllowPractice() == null || body.getAllowPractice());
+                body.getAllowPractice() == null || body.getAllowPractice(),
+                Boolean.TRUE.equals(body.getPreventScreenshot()),
+                body.getMaxLeaves() == null ? 0 : Math.max(0, Math.min(20, body.getMaxLeaves())));
         try {
             if (!TeacherStore.updateExam(id, title, duration, settings)) {
                 return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
@@ -363,6 +407,117 @@ public class ExamResource {
         }
     }
 
+    /** Kiểm tra lại từng câu (không tin dữ liệu gửi lên). Trả List câu đã làm sạch, hoặc Response lỗi 400. */
+    private static Object validateQuestions(List<DraftQuestion> rawQuestions) {
+        // Kiểm tra lại từng câu (không tin dữ liệu gửi lên, dù đã qua AI và giáo viên)
+        List<DraftQuestion> questions = new ArrayList<>();
+        List<DraftQuestion> input = rawQuestions == null ? List.of() : rawQuestions;
+        if (input.isEmpty()) return error(Response.Status.BAD_REQUEST, "Đề cần ít nhất 1 câu hỏi.");
+        if (input.size() > ExamImportService.MAX_QUESTIONS) {
+            return error(Response.Status.BAD_REQUEST, "Đề tối đa " + ExamImportService.MAX_QUESTIONS + " câu.");
+        }
+        for (int i = 0; i < input.size(); i++) {
+            DraftQuestion q = input.get(i);
+            String label = "Câu " + (i + 1) + ": ";
+            String content = q == null || q.getContent() == null ? "" : q.getContent().trim();
+            if (content.isEmpty()) return error(Response.Status.BAD_REQUEST, label + "thiếu nội dung.");
+            if (content.length() > 1000) return error(Response.Status.BAD_REQUEST, label + "nội dung quá dài (tối đa 1000 ký tự).");
+            List<String> choices = new ArrayList<>();
+            for (String c : q.getChoices() == null ? List.<String>of() : q.getChoices()) {
+                String text = c == null ? "" : c.trim();
+                if (text.isEmpty()) return error(Response.Status.BAD_REQUEST, label + "có lựa chọn bị trống.");
+                if (text.length() > 500) return error(Response.Status.BAD_REQUEST, label + "lựa chọn quá dài (tối đa 500 ký tự).");
+                choices.add(text);
+            }
+            if (choices.size() < 2 || choices.size() > 4) {
+                return error(Response.Status.BAD_REQUEST, label + "cần từ 2 đến 4 lựa chọn.");
+            }
+            Integer correct = q.getCorrectIndex();
+            if (correct == null || correct < 0 || correct >= choices.size()) {
+                return error(Response.Status.BAD_REQUEST, label + "chưa chọn đáp án đúng.");
+            }
+            String explanation = q.getExplanation() == null ? "" : q.getExplanation().trim();
+            if (explanation.length() > 1000) explanation = explanation.substring(0, 1000);
+
+            // Ảnh / audio: chỉ nhận "media:<id>" đã tải lên qua POST /media và đúng loại file
+            String imageUrl;
+            String audioUrl;
+            try {
+                imageUrl = checkMediaRef(q.getImageUrl(), MediaStore.KIND_IMAGE);
+                audioUrl = checkMediaRef(q.getAudioUrl(), MediaStore.KIND_AUDIO);
+            } catch (IllegalArgumentException bad) {
+                return error(Response.Status.BAD_REQUEST, label + bad.getMessage());
+            } catch (java.sql.SQLException dbError) {
+                System.err.println("[MariaDB] checkMediaRef error: " + dbError.getMessage());
+                return error(Response.Status.INTERNAL_SERVER_ERROR, "Không kiểm tra được file đính kèm. Thử lại nhé.");
+            }
+
+            DraftQuestion clean = new DraftQuestion();
+            clean.setContent(content);
+            clean.setChoices(choices);
+            clean.setCorrectIndex(correct);
+            clean.setExplanation(explanation);
+            clean.setImageUrl(imageUrl);
+            clean.setAudioUrl(audioUrl);
+            questions.add(clean);
+        }
+        return questions;
+    }
+
+    /** Sửa câu hỏi của đề giáo viên (thay toàn bộ). Điểm các bài đã nộp giữ nguyên, không chấm lại. */
+    @PUT
+    @Path("/{id}/questions")
+    public Response updateQuestions(@PathParam("id") int id, CreateRequest body,
+                                    @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        Object checked = validateQuestions(body == null ? null : body.getQuestions());
+        if (checked instanceof Response invalid) return invalid;
+        @SuppressWarnings("unchecked")
+        List<DraftQuestion> questions = (List<DraftQuestion>) checked;
+        try {
+            if (!TeacherStore.replaceQuestions(id, questions)) {
+                return error(Response.Status.NOT_FOUND, "Chỉ sửa được câu hỏi của đề giáo viên tạo.");
+            }
+            return Response.ok(ApiResponse.ok(TeacherStore.examDetail(id))).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] update questions error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không lưu được câu hỏi.");
+        }
+    }
+
+    /** Nhận xét của giáo viên cho một bài làm (học sinh thấy ở màn Kết quả). Rỗng = xoá nhận xét. */
+    @PUT
+    @Path("/{id}/attempts/{attemptId}/comment")
+    public Response saveComment(@PathParam("id") int id, @PathParam("attemptId") int attemptId, CommentRequest body,
+                                @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        String comment = body == null || body.getComment() == null ? "" : body.getComment().trim();
+        if (comment.length() > 1000) return error(Response.Status.BAD_REQUEST, "Nhận xét tối đa 1000 ký tự.");
+        try {
+            if (!TeacherStore.saveComment(id, attemptId, comment)) {
+                return error(Response.Status.NOT_FOUND, "Không tìm thấy bài làm này trong đề.");
+            }
+            return Response.ok(ApiResponse.ok(Map.of("attemptId", attemptId, "comment", comment))).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] save comment error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không lưu được nhận xét.");
+        }
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public static class CommentRequest {
+        private String comment;
+
+        public String getComment() { return comment; }
+        public void setComment(String v) { comment = v; }
+    }
+
     /** null / rỗng → null; ISO-8601 (vd. 2026-12-01T01:00:00Z) → epoch ms. */
     private static Long parseTime(String iso) {
         if (iso == null || iso.isBlank()) return null;
@@ -396,6 +551,13 @@ public class ExamResource {
     /** null / rỗng → null; "media:<id>" đúng loại → giữ nguyên; còn lại → IllegalArgumentException kèm lý do. */
     private static String checkMediaRef(String ref, String expectedKind) throws java.sql.SQLException {
         if (ref == null || ref.isBlank()) return null;
+        // Audio đọc bằng giọng máy: "tts:<lời đọc>" (app đọc bằng expo-speech, không cần file)
+        if (MediaStore.KIND_AUDIO.equals(expectedKind) && ref.startsWith("tts:")) {
+            String text = ref.substring(4).trim();
+            if (text.isEmpty()) throw new IllegalArgumentException("lời đọc bằng giọng máy đang trống.");
+            if (text.length() > 600) throw new IllegalArgumentException("lời đọc tối đa 600 ký tự.");
+            return "tts:" + text;
+        }
         Integer id = MediaStore.parseRef(ref);
         String what = MediaStore.KIND_AUDIO.equals(expectedKind) ? "audio" : "ảnh";
         if (id == null) throw new IllegalArgumentException(what + " đính kèm không hợp lệ.");
@@ -444,6 +606,8 @@ public class ExamResource {
         private Boolean shuffleQuestions;
         private Boolean shuffleChoices;
         private Boolean allowPractice;
+        private Boolean preventScreenshot;
+        private Integer maxLeaves;
 
         public String getTitle() { return title; }
         public void setTitle(String v) { title = v; }
@@ -469,5 +633,9 @@ public class ExamResource {
         public void setShuffleChoices(Boolean v) { shuffleChoices = v; }
         public Boolean getAllowPractice() { return allowPractice; }
         public void setAllowPractice(Boolean v) { allowPractice = v; }
+        public Boolean getPreventScreenshot() { return preventScreenshot; }
+        public void setPreventScreenshot(Boolean v) { preventScreenshot = v; }
+        public Integer getMaxLeaves() { return maxLeaves; }
+        public void setMaxLeaves(Integer v) { maxLeaves = v; }
     }
 }

@@ -6,6 +6,8 @@ import { Bounce } from '../components/motion';
 import ExamScreen from '../screens/user/ExamScreen';
 import HistoryScreen from '../screens/user/HistoryScreen';
 import HomeScreen from '../screens/user/HomeScreen';
+import LeaderboardScreen from '../screens/user/LeaderboardScreen';
+import MistakesScreen from '../screens/user/MistakesScreen';
 import ProfileScreen from '../screens/user/ProfileScreen';
 import ResultScreen from '../screens/user/ResultScreen';
 import RoundListScreen from '../screens/user/RoundListScreen';
@@ -69,6 +71,16 @@ export default function UserTabs() {
         name="Result"
         component={ResultScreen}
         options={{ headerShown: false, gestureEnabled: false }}
+      />
+      <Stack.Screen
+        name="Mistakes"
+        component={MistakesScreen}
+        options={{ title: 'Sổ tay lỗi sai', headerBackTitle: 'Quay lại' }}
+      />
+      <Stack.Screen
+        name="Leaderboard"
+        component={LeaderboardScreen}
+        options={{ title: 'Bảng xếp hạng', headerBackTitle: 'Quay lại' }}
       />
     </Stack.Navigator>
   );

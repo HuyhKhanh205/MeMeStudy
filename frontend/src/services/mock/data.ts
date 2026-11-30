@@ -90,6 +90,8 @@ export interface ExamPolicy {
   shuffleQuestions?: boolean;
   shuffleChoices?: boolean;
   allowPractice?: boolean;
+  preventScreenshot?: boolean;
+  maxLeaves?: number;
 }
 
 export interface Exam extends ExamPolicy {
@@ -138,6 +140,7 @@ export interface ExamAttempt {
   reviewHidden?: boolean;
   scoreAvailableAt?: string | null;
   reviewAvailableAt?: string | null;
+  teacherComment?: string | null;
   review?: {
     questionId: number;
     choiceId: number | null;
@@ -151,8 +154,11 @@ export interface ExamAttempt {
 export interface StudentInfo {
   name: string;
   role: string;
+  /** XP (giữ tên cũ "coins" để tương thích) */
   coins: number;
   streakDays: number;
+  xp?: number;
+  level?: number;
 }
 
 export interface TeacherAssignment extends ExamPolicy {
@@ -1162,6 +1168,8 @@ export async function syncUserDataFromBackend(): Promise<void> {
         shuffleQuestions: !!ex.shuffleQuestions,
         shuffleChoices: !!ex.shuffleChoices,
         allowPractice: ex.allowPractice ?? true,
+        preventScreenshot: !!ex.preventScreenshot,
+        maxLeaves: ex.maxLeaves ?? 0,
       }));
       mockExams.splice(0, mockExams.length, ...mappedExams);
     }
@@ -1222,6 +1230,7 @@ export async function syncUserDataFromBackend(): Promise<void> {
         reviewHidden: !!a.reviewHidden,
         scoreAvailableAt: a.scoreAvailableAt ?? null,
         reviewAvailableAt: a.reviewAvailableAt ?? null,
+        teacherComment: a.teacherComment ?? null,
         review: a.review,
       }));
       // Cập nhật các attempt của user hiện tại

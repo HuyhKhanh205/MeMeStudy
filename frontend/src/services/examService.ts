@@ -4,6 +4,7 @@ import type {
   CreatedExam,
   ExamDraft,
   ExamImportRequest,
+  GenerateExamRequest,
   ExamSummary,
   MediaUploadRequest,
   UploadedMedia,
@@ -51,6 +52,20 @@ let nextMockExamId = 9001;
 
 /** Quản lý đề cho giáo viên: Gemini đọc file đề, tạo / xoá đề tải lên. */
 export const examService = {
+  /** Gemini soạn đề mới theo chủ đề → bản nháp, chưa lưu gì. */
+  async generate(body: GenerateExamRequest): Promise<ExamDraft> {
+    if (config.useMock) {
+      await delay(1500);
+      const draft = structuredClone(MOCK_DRAFT);
+      return {
+        ...draft,
+        title: `Đề mẫu — ${body.topic}`,
+        questions: draft.questions.map((q) => ({ ...q, answerFromDocument: false })),
+      };
+    }
+    return http.post<ExamDraft>('/exams/generate', body, { timeout: IMPORT_TIMEOUT_MS });
+  },
+
   /** Gửi file (base64) cho backend → Gemini tách câu hỏi → bản nháp, chưa lưu gì. */
   async importFile(body: ExamImportRequest): Promise<ExamDraft> {
     if (config.useMock) {

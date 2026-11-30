@@ -240,6 +240,29 @@ public class DatabaseManager {
         } catch (Exception e) {
             System.err.println("[MariaDB] Không tạo được bảng exam_settings: " + e.getMessage());
         }
+        // Lớp học (thêm 30/11/2026): lớp + mã tham gia, học sinh trong lớp, đề giao cho lớp
+        // Tiến độ (thêm 30/11/2026): sổ tay lỗi sai (Leitner) + ngày học cho chuỗi ngày
+        for (String sql : com.memestudy.backend.store.ProgressStore.DDL) {
+            try (Statement st = conn.createStatement()) {
+                st.executeUpdate(sql);
+            } catch (Exception e) {
+                System.err.println("[MariaDB] Không tạo được bảng tiến độ: " + e.getMessage());
+            }
+        }
+        for (String sql : com.memestudy.backend.store.ClassStore.DDL) {
+            try (Statement st = conn.createStatement()) {
+                st.executeUpdate(sql);
+            } catch (Exception e) {
+                System.err.println("[MariaDB] Không tạo được bảng lớp học: " + e.getMessage());
+            }
+        }
+        for (String sql : com.memestudy.backend.store.ExamSettingsStore.MIGRATIONS) {
+            try (Statement st = conn.createStatement()) {
+                st.executeUpdate(sql);
+            } catch (Exception e) {
+                System.err.println("[MariaDB] Migration lỗi (" + sql + "): " + e.getMessage());
+            }
+        }
 
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT id, password_hash FROM users WHERE username IN ('user', 'admin', 'teacher')")) {

@@ -1,8 +1,10 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
 import { aiService } from '../services/aiService';
 import { attemptService } from '../services/attemptService';
+import { classService } from '../services/classService';
 import { examService } from '../services/examService';
 import { toApiError } from '../services/http';
+import { progressService } from '../services/progressService';
 import { questionService } from '../services/questionService';
 import { roundService } from '../services/roundService';
 import { teacherService } from '../services/teacherService';
@@ -11,14 +13,24 @@ import type {
   AiExplainResult,
   Attempt,
   AttemptResult,
+  ClassDetail,
+  ClassSummary,
   CreateExamRequest,
   CreatedExam,
+  CreatedStudent,
+  DraftQuestion,
   ExamDetail,
   ExamDraft,
   ExamImportRequest,
   ExamSettingsUpdate,
   ExamSummary,
+  GenerateExamRequest,
+  Leaderboard,
   MediaUploadRequest,
+  MistakeNotebook,
+  MistakeReviewResult,
+  MyClass,
+  ProgressSummary,
   Question,
   Round,
   SubmitRequest,
@@ -53,7 +65,7 @@ async function run<T>(fn: () => Promise<T>): Promise<{ data: T } | { error: ApiE
 export const api = createApi({
   reducerPath: 'api',
   baseQuery: fakeBaseQuery<ApiErrorShape>(),
-  tagTypes: ['Round', 'Result', 'Question', 'Exam'],
+  tagTypes: ['Round', 'Result', 'Question', 'Exam', 'Class', 'Progress'],
   // Quay lại màn hình sau 30s thì tự tải lại dữ liệu.
   refetchOnMountOrArgChange: 30,
   endpoints: (build) => ({
@@ -102,6 +114,11 @@ export const api = createApi({
       queryFn: (body) => run(() => examService.importFile(body)),
     }),
 
+    /** Gemini soạn đề theo chủ đề → bản nháp (chưa lưu). */
+    generateExam: build.mutation<ExamDraft, GenerateExamRequest>({
+      queryFn: (body) => run(() => examService.generate(body)),
+    }),
+
     /** Tải ảnh / audio cho câu hỏi khi soạn đề → "media:<id>" để gắn vào câu. */
     uploadMedia: build.mutation<UploadedMedia, MediaUploadRequest>({
       queryFn: (body) => run(() => examService.uploadMedia(body)),
@@ -137,12 +154,33 @@ export const api = createApi({
       ],
     }),
 
+    updateExamQuestions: build.mutation<ExamDetail, { examId: number; questions: DraftQuestion[] }>(
+      {
+        queryFn: ({ examId, questions }) =>
+          run(() => teacherService.updateQuestions(examId, questions)),
+        invalidatesTags: (_r, _e, { examId }) => [
+          { type: 'Exam', id: 'LIST' },
+          { type: 'Exam', id: examId },
+          { type: 'Question', id: 'LIST' },
+        ],
+      },
+    ),
+
     duplicateExam: build.mutation<{ examId: number }, number>({
       queryFn: (examId) => run(() => teacherService.duplicate(examId)),
       invalidatesTags: [
         { type: 'Exam', id: 'LIST' },
         { type: 'Question', id: 'LIST' },
       ],
+    }),
+
+    saveAttemptComment: build.mutation<
+      void,
+      { examId: number; attemptId: number; comment: string }
+    >({
+      queryFn: ({ examId, attemptId, comment }) =>
+        run(() => teacherService.saveComment(examId, attemptId, comment)),
+      invalidatesTags: (_r, _e, { examId }) => [{ type: 'Exam', id: examId }],
     }),
 
     /** Cho học sinh làm lại (xoá bài làm). */
@@ -161,6 +199,119 @@ export const api = createApi({
         { type: 'Question', id: 'LIST' },
       ],
     }),
+
+    // ---------------- Lớp học
+    getClasses: build.query<ClassSummary[], void>({
+      queryFn: () => run(classService.list),
+      providesTags: [{ type: 'Class', id: 'LIST' }],
+    }),
+
+    getClassDetail: build.query<ClassDetail, number>({
+      queryFn: (id) => run(() => classService.detail(id)),
+      providesTags: (_r, _e, id) => [{ type: 'Class', id }],
+    }),
+
+    createClass: build.mutation<ClassDetail, string>({
+      queryFn: (name) => run(() => classService.create(name)),
+      invalidatesTags: [{ type: 'Class', id: 'LIST' }],
+    }),
+
+    renameClass: build.mutation<ClassDetail, { id: number; name: string }>({
+      queryFn: ({ id, name }) => run(() => classService.rename(id, name)),
+      invalidatesTags: (_r, _e, { id }) => [
+        { type: 'Class', id: 'LIST' },
+        { type: 'Class', id },
+      ],
+    }),
+
+    deleteClass: build.mutation<void, number>({
+      queryFn: (id) => run(() => classService.remove(id)),
+      invalidatesTags: [
+        { type: 'Class', id: 'LIST' },
+        { type: 'Class', id: 'EXAM' },
+      ],
+    }),
+
+    regenerateClassCode: build.mutation<{ code: string }, number>({
+      queryFn: (id) => run(() => classService.regenerateCode(id)),
+      invalidatesTags: (_r, _e, id) => [
+        { type: 'Class', id: 'LIST' },
+        { type: 'Class', id },
+      ],
+    }),
+
+    removeClassMember: build.mutation<ClassDetail, { id: number; userId: number }>({
+      queryFn: ({ id, userId }) => run(() => classService.removeMember(id, userId)),
+      invalidatesTags: (_r, _e, { id }) => [
+        { type: 'Class', id: 'LIST' },
+        { type: 'Class', id },
+      ],
+    }),
+
+    createStudents: build.mutation<CreatedStudent[], { id: number; names: string[] }>({
+      queryFn: ({ id, names }) => run(() => classService.createStudents(id, names)),
+      invalidatesTags: (_r, _e, { id }) => [
+        { type: 'Class', id: 'LIST' },
+        { type: 'Class', id },
+      ],
+    }),
+
+    getExamClasses: build.query<number[], number>({
+      queryFn: (examId) => run(() => classService.examClasses(examId)),
+      providesTags: [{ type: 'Class', id: 'EXAM' }],
+    }),
+
+    setExamClasses: build.mutation<number[], { examId: number; classIds: number[] }>({
+      queryFn: ({ examId, classIds }) => run(() => classService.setExamClasses(examId, classIds)),
+      invalidatesTags: [
+        { type: 'Class', id: 'EXAM' },
+        { type: 'Class', id: 'LIST' },
+      ],
+    }),
+
+    getMyClasses: build.query<MyClass[], void>({
+      queryFn: () => run(classService.mine),
+      providesTags: [{ type: 'Class', id: 'MINE' }],
+    }),
+
+    joinClass: build.mutation<MyClass, string>({
+      queryFn: (code) => run(() => classService.join(code)),
+      invalidatesTags: [{ type: 'Class', id: 'MINE' }],
+    }),
+
+    // ---------------- Tiến độ: XP, bảng xếp hạng, sổ tay lỗi sai
+    getProgress: build.query<ProgressSummary, void>({
+      queryFn: () => run(progressService.summary),
+      providesTags: [{ type: 'Progress', id: 'SUMMARY' }],
+    }),
+
+    getLeaderboard: build.query<Leaderboard, { scope: 'class' | 'all'; period: 'week' | 'all' }>({
+      queryFn: ({ scope, period }) => run(() => progressService.leaderboard(scope, period)),
+      providesTags: [{ type: 'Progress', id: 'BOARD' }],
+    }),
+
+    getMistakes: build.query<MistakeNotebook, void>({
+      queryFn: () => run(progressService.mistakes),
+      providesTags: [{ type: 'Progress', id: 'MISTAKES' }],
+    }),
+
+    /** Không invalidates sổ tay ngay (đang trong phiên ôn) — màn tự refetch khi ôn xong. */
+    reviewMistake: build.mutation<
+      MistakeReviewResult,
+      { questionId: number; choiceId: number | null }
+    >({
+      queryFn: ({ questionId, choiceId }) =>
+        run(() => progressService.review(questionId, choiceId)),
+      invalidatesTags: [
+        { type: 'Progress', id: 'SUMMARY' },
+        { type: 'Progress', id: 'BOARD' },
+      ],
+    }),
+
+    leaveClass: build.mutation<MyClass[], number>({
+      queryFn: (id) => run(() => classService.leave(id)),
+      invalidatesTags: [{ type: 'Class', id: 'MINE' }],
+    }),
   }),
 });
 
@@ -173,6 +324,7 @@ export const {
   useExplainAnswerMutation,
   useGetExamsQuery,
   useImportExamFileMutation,
+  useGenerateExamMutation,
   useUploadMediaMutation,
   useCreateExamMutation,
   useDeleteExamMutation,
@@ -181,6 +333,25 @@ export const {
   useUpdateExamSettingsMutation,
   useDuplicateExamMutation,
   useResetAttemptMutation,
+  useSaveAttemptCommentMutation,
+  useUpdateExamQuestionsMutation,
+  useGetClassesQuery,
+  useGetClassDetailQuery,
+  useCreateClassMutation,
+  useRenameClassMutation,
+  useDeleteClassMutation,
+  useRegenerateClassCodeMutation,
+  useRemoveClassMemberMutation,
+  useCreateStudentsMutation,
+  useGetExamClassesQuery,
+  useSetExamClassesMutation,
+  useGetMyClassesQuery,
+  useJoinClassMutation,
+  useLeaveClassMutation,
+  useGetProgressQuery,
+  useGetLeaderboardQuery,
+  useGetMistakesQuery,
+  useReviewMistakeMutation,
 } = api;
 
 /** Lấy chuỗi lỗi hiển thị từ `error` của hook RTK Query. */

@@ -515,6 +515,34 @@ public class InMemoryStore {
     }
 
     /** Tìm vòng thi ở MỌI đợt (kể cả đợt đã kết thúc — học sinh vẫn được ôn lại bài cũ). */
+    private static final java.util.regex.Pattern QUOTED =
+            java.util.regex.Pattern.compile("[\"“]([A-Za-z][^\"”]{2,300})[\"”]");
+
+    /**
+     * Câu nghe mẫu cũ chỉ có tên file .mp3 không tồn tại → đổi thành lời đọc bằng giọng máy ("tts:..."),
+     * lấy câu tiếng Anh trích trong lời giải (vd. Tom nói: "I love listening to music..."). Chỉ đổi khi đọc,
+     * không sửa dữ liệu trong database.
+     */
+    private static List<QuestionDto> legacyAudioToSpeech(List<QuestionDto> list) {
+        List<QuestionDto> out = new ArrayList<>(list.size());
+        for (QuestionDto q : list) {
+            String audio = q.getAudioUrl();
+            boolean legacy = audio != null && !audio.isBlank() && !audio.startsWith("media:")
+                    && !audio.startsWith("tts:") && !audio.startsWith("http");
+            if (legacy && q.getExplanation() != null) {
+                java.util.regex.Matcher m = QUOTED.matcher(q.getExplanation());
+                if (m.find()) {
+                    out.add(new QuestionDto(q.getId(), q.getExamId(), q.getType(), q.getContent(), q.getChoices(),
+                            q.getCorrectChoiceId(), q.getCorrectIndex(), "tts:" + m.group(1).trim(), q.getImageUrl(),
+                            q.getExplanation()));
+                    continue;
+                }
+            }
+            out.add(q);
+        }
+        return out;
+    }
+
     public static RoundDto findRoundById(int roundId) {
         if (DatabaseManager.isMariaDbAvailable()) {
             try (Connection conn = DatabaseManager.getConnection();
@@ -601,6 +629,10 @@ public class InMemoryStore {
                 .filter(a -> examId.equals(a.getExamId()) && !"practice".equalsIgnoreCase(a.getMode()))
                 .count();
         boolean assigned = isTeacherAssignedExam(examId);
+        // Đề giao cho lớp khác: chỉ được ôn lại nếu đã từng làm (vd đã rời lớp)
+        if (examId != null && official == 0 && ClassStore.blockedExams(userId).contains(examId)) {
+            return "Đề này chỉ dành cho lớp được thầy cô giao.";
+        }
 
         if (practice) {
             if (!st.allowPractice()) return "Giáo viên không cho ôn tập đề này.";
@@ -688,14 +720,14 @@ public class InMemoryStore {
                     }
                 }
                 if (!list.isEmpty()) {
-                    return list;
+                    return legacyAudioToSpeech(list);
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] getQuestions error: " + e.getMessage());
                 DatabaseManager.failIfProduction(e);
             }
         }
-        return Collections.unmodifiableList(QUESTIONS);
+        return legacyAudioToSpeech(QUESTIONS);
     }
 
     public static List<QuestionDto> getQuestionsForExam(int examId) {
@@ -734,15 +766,17 @@ public class InMemoryStore {
         int examOrder = examId % 10;
         if (examOrder < 1 || examOrder > 3) examOrder = 1;
         String examTitle = "Bài " + examOrder;
+        int examDuration = round.getDurationMinutes();
 
         if (DatabaseManager.isMariaDbAvailable()) {
             try (Connection conn = DatabaseManager.getConnection();
-                 PreparedStatement ps = conn.prepareStatement("SELECT title, exam_order FROM exams WHERE id = ?")) {
+                 PreparedStatement ps = conn.prepareStatement("SELECT title, exam_order, duration_minutes FROM exams WHERE id = ?")) {
                 ps.setInt(1, examId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
                         examTitle = rs.getString("title");
                         examOrder = rs.getInt("exam_order");
+                        examDuration = rs.getInt("duration_minutes");
                     }
                 }
             } catch (Exception e) {
@@ -752,7 +786,8 @@ public class InMemoryStore {
 
         int attemptId = NEXT_ATTEMPT_ID.getAndIncrement();
         Instant now = Instant.now();
-        Instant expires = now.plusSeconds(round.getDurationMinutes() * 60L);
+        // Hạn nộp theo thời gian làm bài của ĐỀ (giáo viên chỉnh được), không phải của vòng
+        Instant expires = now.plusSeconds(examDuration * 60L);
         List<QuestionDto> examQuestions = getQuestionsForExam(examId);
         List<QuestionDto> safeQuestions = new ArrayList<>();
         for (QuestionDto q : examQuestions) {
@@ -785,7 +820,7 @@ public class InMemoryStore {
             try (Connection conn = DatabaseManager.getConnection()) {
                 List<AttemptResultDto> list = new ArrayList<>();
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "SELECT id, user_id, season_id, round_id, exam_id, round_title, exam_title, exam_order, score, correct_count, total_questions, duration_seconds, mode, submitted_at FROM attempts WHERE user_id = ? AND status = 'SUBMITTED' ORDER BY id DESC")) {
+                        "SELECT id, user_id, season_id, round_id, exam_id, round_title, exam_title, exam_order, score, correct_count, total_questions, duration_seconds, mode, submitted_at, teacher_comment FROM attempts WHERE user_id = ? AND status = 'SUBMITTED' ORDER BY id DESC")) {
                     ps.setInt(1, userId);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
@@ -806,7 +841,7 @@ public class InMemoryStore {
                                     }
                                 }
                             }
-                            list.add(new AttemptResultDto(
+                            AttemptResultDto item = new AttemptResultDto(
                                     attId,
                                     rs.getInt("user_id"),
                                     rs.getString("season_id"),
@@ -822,7 +857,9 @@ public class InMemoryStore {
                                     rs.getInt("duration_seconds"),
                                     rs.getString("mode"),
                                     rev
-                            ));
+                            );
+                            item.setTeacherComment(rs.getString("teacher_comment"));
+                            list.add(item);
                         }
                     }
                 }
@@ -840,7 +877,7 @@ public class InMemoryStore {
             try (Connection conn = DatabaseManager.getConnection()) {
                 int savedAttemptId = result.getAttemptId();
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO attempts (user_id, season_id, round_id, exam_id, round_title, exam_title, exam_order, status, mode, score, correct_count, total_questions, duration_seconds, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO attempts (user_id, season_id, round_id, exam_id, round_title, exam_title, exam_order, status, mode, score, correct_count, total_questions, duration_seconds, submitted_at, late_seconds, leave_count) VALUES (?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?, ?, ?, ?, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
                     ps.setInt(1, userId);
                     ps.setString(2, result.getSeasonId() != null ? result.getSeasonId() : "2026-2027");
@@ -855,6 +892,8 @@ public class InMemoryStore {
                     ps.setInt(11, result.getTotalQuestions());
                     ps.setInt(12, result.getDurationSeconds() != null ? result.getDurationSeconds() : 420);
                     ps.setString(13, result.getSubmittedAt());
+                    ps.setInt(14, result.getLateSeconds() == null ? 0 : result.getLateSeconds());
+                    ps.setInt(15, result.getLeaveCount() == null ? 0 : result.getLeaveCount());
                     ps.executeUpdate();
                     try (ResultSet keys = ps.getGeneratedKeys()) {
                         if (keys.next()) {
@@ -923,6 +962,51 @@ public class InMemoryStore {
 
     // ------------------------------------------------------------------ Đề giáo viên tải lên
 
+    /** Chèn câu hỏi + lựa chọn của đề giáo viên (dùng chung khi tạo đề và khi sửa đề). Chạy trong transaction của nơi gọi. */
+    public static void insertQuestions(Connection conn, int examId,
+            List<com.memestudy.backend.ai.ExamImportService.DraftQuestion> questions) throws java.sql.SQLException {
+        try (PreparedStatement qps = conn.prepareStatement(
+                     "INSERT INTO questions (exam_id, question_type, content, correct_index, correct_choice_id, explanation, audio_url, image_url) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
+                     Statement.RETURN_GENERATED_KEYS);
+             PreparedStatement cps = conn.prepareStatement(
+                     "INSERT INTO question_choices (id, question_id, choice_index, content) VALUES (?, ?, ?, ?)");
+             PreparedStatement ups = conn.prepareStatement(
+                     "UPDATE questions SET correct_choice_id = ? WHERE id = ?")) {
+            for (com.memestudy.backend.ai.ExamImportService.DraftQuestion q : questions) {
+                // Có audio → câu nghe (LISTENING); chỉ có ảnh → câu hình (IMAGE); không có → TEXT
+                String type = q.getAudioUrl() != null ? "LISTENING" : q.getImageUrl() != null ? "IMAGE" : "TEXT";
+                qps.setInt(1, examId);
+                qps.setString(2, type);
+                qps.setString(3, q.getContent());
+                qps.setInt(4, q.getCorrectIndex());
+                String explanation = q.getExplanation();
+                if (explanation == null || explanation.isBlank()) qps.setNull(5, java.sql.Types.VARCHAR);
+                else qps.setString(5, explanation);
+                qps.setString(6, q.getAudioUrl());
+                qps.setString(7, q.getImageUrl());
+                qps.executeUpdate();
+                int questionId;
+                try (ResultSet keys = qps.getGeneratedKeys()) {
+                    keys.next();
+                    questionId = keys.getInt(1);
+                }
+                // Cùng quy ước id lựa chọn với dữ liệu mẫu: questionId * 10 + (1..4)
+                for (int i = 0; i < q.getChoices().size(); i++) {
+                    cps.setInt(1, questionId * 10 + i + 1);
+                    cps.setInt(2, questionId);
+                    cps.setInt(3, i);
+                    cps.setString(4, q.getChoices().get(i));
+                    cps.addBatch();
+                }
+                cps.executeBatch();
+                ups.setInt(1, questionId * 10 + q.getCorrectIndex() + 1);
+                ups.setInt(2, questionId);
+                ups.executeUpdate();
+            }
+        }
+
+    }
+
     /**
      * Lưu đề giáo viên tạo từ file tải lên (sau khi Gemini đọc và giáo viên đã xem lại):
      * 1 dòng exams (exam_order = 0 → không thuộc chuỗi 3 bài của vòng) + questions + question_choices
@@ -955,47 +1039,10 @@ public class InMemoryStore {
                     ps.executeUpdate();
                 }
 
-                try (PreparedStatement qps = conn.prepareStatement(
-                             "INSERT INTO questions (exam_id, question_type, content, correct_index, correct_choice_id, explanation, audio_url, image_url) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
-                             Statement.RETURN_GENERATED_KEYS);
-                     PreparedStatement cps = conn.prepareStatement(
-                             "INSERT INTO question_choices (id, question_id, choice_index, content) VALUES (?, ?, ?, ?)");
-                     PreparedStatement ups = conn.prepareStatement(
-                             "UPDATE questions SET correct_choice_id = ? WHERE id = ?")) {
-                    for (com.memestudy.backend.ai.ExamImportService.DraftQuestion q : questions) {
-                        // Có audio → câu nghe (LISTENING); chỉ có ảnh → câu hình (IMAGE); không có → TEXT
-                        String type = q.getAudioUrl() != null ? "LISTENING" : q.getImageUrl() != null ? "IMAGE" : "TEXT";
-                        qps.setInt(1, examId);
-                        qps.setString(2, type);
-                        qps.setString(3, q.getContent());
-                        qps.setInt(4, q.getCorrectIndex());
-                        String explanation = q.getExplanation();
-                        if (explanation == null || explanation.isBlank()) qps.setNull(5, java.sql.Types.VARCHAR);
-                        else qps.setString(5, explanation);
-                        qps.setString(6, q.getAudioUrl());
-                        qps.setString(7, q.getImageUrl());
-                        qps.executeUpdate();
-                        int questionId;
-                        try (ResultSet keys = qps.getGeneratedKeys()) {
-                            keys.next();
-                            questionId = keys.getInt(1);
-                        }
-                        // Cùng quy ước id lựa chọn với dữ liệu mẫu: questionId * 10 + (1..4)
-                        for (int i = 0; i < q.getChoices().size(); i++) {
-                            cps.setInt(1, questionId * 10 + i + 1);
-                            cps.setInt(2, questionId);
-                            cps.setInt(3, i);
-                            cps.setString(4, q.getChoices().get(i));
-                            cps.addBatch();
-                        }
-                        cps.executeBatch();
-                        ups.setInt(1, questionId * 10 + q.getCorrectIndex() + 1);
-                        ups.setInt(2, questionId);
-                        ups.executeUpdate();
-                    }
-                }
+                insertQuestions(conn, examId, questions);
 
                 int assignmentId = 0;
+
                 try (PreparedStatement ps = conn.prepareStatement(
                         "INSERT INTO teacher_assignments (teacher_id, title, question_count, duration_minutes, deadline, is_completed, score, exam_id, round_id) VALUES (?, ?, ?, ?, ?, FALSE, NULL, ?, ?)",
                         Statement.RETURN_GENERATED_KEYS)) {
@@ -1171,24 +1218,12 @@ public class InMemoryStore {
             user = new UserDto(1, "user", "Nguyễn Văn A", "USER");
         }
 
-        int coins = 120;
-        int streakDays = 5;
         List<Map<String, Object>> seasonsList = new ArrayList<>();
         List<Map<String, Object>> examsList = new ArrayList<>();
         List<Map<String, Object>> assignmentsList = new ArrayList<>();
 
         if (DatabaseManager.isMariaDbAvailable()) {
             try (Connection conn = DatabaseManager.getConnection()) {
-                try (PreparedStatement ps = conn.prepareStatement("SELECT coins, streak_days FROM users WHERE id = ?")) {
-                    ps.setInt(1, user.getId());
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next()) {
-                            coins = rs.getInt("coins");
-                            streakDays = rs.getInt("streak_days");
-                        }
-                    }
-                }
-
                 try (PreparedStatement ps = conn.prepareStatement(
                         "SELECT id, name, status, start_date, end_date, total_rounds_participated, highest_score, description FROM seasons");
                      ResultSet rs = ps.executeQuery()) {
@@ -1248,8 +1283,10 @@ public class InMemoryStore {
         Map<String, Object> studentMap = new LinkedHashMap<>();
         studentMap.put("name", user.getFullName());
         studentMap.put("role", "TEACHER".equals(user.getRole()) ? "Giáo viên" : "ADMIN".equals(user.getRole()) ? "Quản trị" : "Học sinh");
-        studentMap.put("coins", user.getId() == 1 ? coins : getResultsForUser(user.getId()).size() * 20);
-        studentMap.put("streakDays", user.getId() == 1 ? streakDays : (getResultsForUser(user.getId()).isEmpty() ? 0 : 1));
+        // XP + chuỗi ngày tính thật từ bài đã nộp và lần ôn lỗi sai ("coins" giữ tên cũ cho app = XP)
+        Map<String, Object> progress = ProgressStore.summary(user.getId());
+        studentMap.putAll(progress);
+        studentMap.put("coins", progress.get("xp"));
 
         List<RoundDto> userRounds = getRoundsForUser(user.getId());
 
@@ -1264,10 +1301,12 @@ public class InMemoryStore {
             attemptedExams.add(a.getExamId());
             if (!"practice".equalsIgnoreCase(a.getMode())) officialCount.merge(a.getExamId(), 1, Integer::sum);
         }
+        Set<Integer> blocked = ClassStore.blockedExams(user.getId()); // đề giao cho lớp khác
         List<Integer> allExamIds = new ArrayList<>();
         List<Map<String, Object>> visibleExams = new ArrayList<>();
         for (Map<String, Object> ex : examsList) {
             int id = (Integer) ex.get("id");
+            if (blocked.contains(id) && !attemptedExams.contains(id)) continue;
             allExamIds.add(id);
             ExamSettingsStore.Settings st = ExamSettingsStore.of(settings, id);
             if (!st.visible() && !attemptedExams.contains(id)) continue; // đề ẩn: học sinh không thấy
@@ -1279,6 +1318,7 @@ public class InMemoryStore {
             int id = (Integer) ta.get("examId");
             ExamSettingsStore.Settings st = ExamSettingsStore.of(settings, id);
             if (!st.visible()) continue; // đề ẩn: bỏ khỏi "đề giáo viên giao" (bài đã làm vẫn còn ở Lịch sử)
+            if (blocked.contains(id)) continue; // đề giao cho lớp khác
             ta.putAll(StudentView.examInfo(st, officialCount.getOrDefault(id, 0), now));
             ta.remove("score"); // điểm mẫu tĩnh trong bảng — app lấy điểm thật từ attempts (đã che nếu chưa công bố)
             visibleAssignments.add(ta);

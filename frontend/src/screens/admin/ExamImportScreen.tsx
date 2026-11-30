@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as DocumentPicker from 'expo-document-picker';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Emoji from '../../components/Emoji';
@@ -14,6 +14,7 @@ import type { TeacherStackParamList } from '../../navigation/types';
 import {
   queryErrorMessage,
   useCreateExamMutation,
+  useGenerateExamMutation,
   useGetRoundsQuery,
   useImportExamFileMutation,
 } from '../../store/api';
@@ -47,6 +48,9 @@ function firstProblem(questions: DraftQuestion[]): string | null {
     if (!q.content.trim()) return `Câu ${i + 1}: chưa có nội dung.`;
     if (q.choices.length < 2) return `Câu ${i + 1}: cần ít nhất 2 lựa chọn.`;
     if (q.choices.some((c) => !c.trim())) return `Câu ${i + 1}: còn lựa chọn để trống.`;
+    if (q.audioUrl?.startsWith('tts:') && !q.audioUrl.slice(4).trim()) {
+      return `Câu ${i + 1}: lời đọc bằng giọng máy đang trống.`;
+    }
   }
   return null;
 }
@@ -77,6 +81,13 @@ export default function ExamImportScreen({ navigation }: Props) {
   const [deadline, setDeadline] = useState(defaultDeadline());
 
   const [importFile, importState] = useImportExamFileMutation();
+  const [generateExam, generateState] = useGenerateExamMutation();
+  // Gemini soạn đề theo chủ đề
+  const [topic, setTopic] = useState('');
+  const [genCount, setGenCount] = useState('10');
+  const [genLevel, setGenLevel] = useState('');
+  const [genListening, setGenListening] = useState(false);
+  const [genNotes, setGenNotes] = useState('');
   const [createExam, createState] = useCreateExamMutation();
   const [readError, setReadError] = useState<string | null>(null);
 
@@ -115,6 +126,35 @@ export default function ExamImportScreen({ navigation }: Props) {
       fileName: file.name,
       mimeType: file.mimeType ?? '',
       dataBase64,
+    });
+    if ('data' in result && result.data) {
+      setDraft(result.data);
+      setTitle(result.data.title);
+    }
+  };
+
+  const generateWithGemini = async () => {
+    const count = Number.parseInt(genCount, 10);
+    if (topic.trim().length < 3) {
+      void showAlert(
+        'Thiếu chủ đề',
+        'Hãy nhập chủ đề cụ thể, vd "Unit 6: Our School – đồ dùng học tập".',
+      );
+      return;
+    }
+    if (!Number.isFinite(count) || count < 1 || count > 30) {
+      void showAlert('Số câu chưa đúng', 'Gemini soạn từ 1 đến 30 câu mỗi lần.');
+      return;
+    }
+    setFile(null);
+    setReadError(null);
+    importState.reset();
+    const result = await generateExam({
+      topic: topic.trim(),
+      count,
+      level: genLevel.trim() || undefined,
+      listening: genListening,
+      notes: genNotes.trim() || undefined,
     });
     if ('data' in result && result.data) {
       setDraft(result.data);
@@ -161,6 +201,7 @@ export default function ExamImportScreen({ navigation }: Props) {
     setDuration('15');
     setDeadline(defaultDeadline());
     importState.reset();
+    generateState.reset();
     createState.reset();
   };
 
@@ -270,21 +311,29 @@ export default function ExamImportScreen({ navigation }: Props) {
           </View>
         ) : null}
 
-        {importState.isLoading ? (
+        {importState.isLoading || generateState.isLoading ? (
           <View style={styles.thinkingBox} accessibilityLiveRegion="polite">
             <Float distance={5} duration={900}>
               <Emoji name="owl" size={40} />
             </Float>
             <View style={styles.flex}>
-              <Text style={styles.thinkingTitle}>Cú MeMe đang nhờ Gemini đọc đề…</Text>
-              <Text style={styles.hint}>Thường mất 10–60 giây tuỳ độ dài file.</Text>
+              <Text style={styles.thinkingTitle}>
+                {generateState.isLoading
+                  ? 'Cú MeMe đang nhờ Gemini soạn đề…'
+                  : 'Cú MeMe đang nhờ Gemini đọc đề…'}
+              </Text>
+              <Text style={styles.hint}>
+                {generateState.isLoading
+                  ? 'Thường mất 10–40 giây tuỳ số câu.'
+                  : 'Thường mất 10–60 giây tuỳ độ dài file.'}
+              </Text>
             </View>
           </View>
         ) : file && !draft ? (
           <Button title="Gemini đọc đề" onPress={readWithGemini} />
         ) : null}
 
-        {!draft && !importState.isLoading ? (
+        {!draft && !importState.isLoading && !generateState.isLoading ? (
           <Button
             title="Hoặc soạn đề thủ công (không cần file)"
             variant="ghost"
@@ -300,6 +349,73 @@ export default function ExamImportScreen({ navigation }: Props) {
         ) : null}
       </Card>
 
+      {/* Cách khác: Gemini soạn đề mới theo chủ đề */}
+      {!draft ? (
+        <Card>
+          <Text style={styles.stepTitle}>Hoặc: Gemini soạn đề theo chủ đề</Text>
+          <Text style={styles.hint}>
+            Không có sẵn file? Nhập chủ đề / bài học, Gemini soạn câu trắc nghiệm 4 lựa chọn kèm lời
+            giải. Bạn vẫn xem lại và sửa từng câu trước khi tạo đề.
+          </Text>
+          <TextField
+            label="Chủ đề"
+            value={topic}
+            onChangeText={setTopic}
+            placeholder="Vd: Unit 6 – Our School: đồ dùng học tập, thì hiện tại đơn"
+            maxLength={300}
+          />
+          <View style={styles.row}>
+            <View style={styles.flex}>
+              <TextField
+                label="Số câu (1–30)"
+                value={genCount}
+                onChangeText={(t) => setGenCount(t.replace(/[^0-9]/g, ''))}
+                keyboardType="number-pad"
+                maxLength={2}
+              />
+            </View>
+            <View style={styles.flex}>
+              <TextField
+                label="Khối lớp"
+                value={genLevel}
+                onChangeText={setGenLevel}
+                placeholder="Vd: Lớp 4"
+                maxLength={40}
+              />
+            </View>
+          </View>
+          <TextField
+            label="Yêu cầu thêm (không bắt buộc)"
+            value={genNotes}
+            onChangeText={setGenNotes}
+            placeholder="Vd: nhiều câu điền từ, tránh từ khó"
+            maxLength={500}
+          />
+          <View style={styles.switchRow}>
+            <View style={styles.flex}>
+              <Text style={styles.switchLabel}>Có câu nghe</Text>
+              <Text style={styles.hint}>Khoảng 1/3 số câu có lời tiếng Anh để máy đọc.</Text>
+            </View>
+            <Switch
+              value={genListening}
+              onValueChange={setGenListening}
+              accessibilityLabel="Có câu nghe"
+            />
+          </View>
+          <Button
+            title="Gemini soạn đề"
+            onPress={() => void generateWithGemini()}
+            loading={generateState.isLoading}
+            disabled={importState.isLoading || createState.isLoading}
+          />
+          {generateState.error ? (
+            <Text style={styles.error} accessibilityLiveRegion="polite">
+              {queryErrorMessage(generateState.error)}
+            </Text>
+          ) : null}
+        </Card>
+      ) : null}
+
       {/* Bước 3: xem lại bản nháp */}
       {draft ? (
         // Trượt nhẹ từ dưới lên (không dùng PopIn: phóng to cả khối dài sẽ làm nội dung nhảy chỗ)
@@ -307,7 +423,7 @@ export default function ExamImportScreen({ navigation }: Props) {
           <Text style={styles.stepTitle}>3. Xem lại và tạo bài kiểm tra</Text>
           <Text style={styles.hint}>
             {draft.provider
-              ? `Đọc được ${draft.questions.length} câu${draft.provider === 'gemini' ? ' bằng Gemini AI' : ' (chế độ mock)'}. `
+              ? `${generateState.isSuccess ? 'Gemini soạn' : 'Đọc được'} ${draft.questions.length} câu${draft.provider === 'gemini' ? ' bằng Gemini AI' : ' (chế độ mock)'}. `
               : 'Soạn đề thủ công. '}
             Sửa nội dung, lựa chọn, đáp án đúng; có thể thêm ảnh (câu hình) hoặc audio (câu nghe)
             cho từng câu.
@@ -479,6 +595,16 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     gap: spacing.md,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  switchLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
   },
   flex: {
     flex: 1,

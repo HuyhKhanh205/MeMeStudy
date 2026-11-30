@@ -1,5 +1,6 @@
 import { ApiError } from '../types/api';
 import type {
+  DraftQuestion,
   ExamDetail,
   ExamSettings,
   ExamSettingsUpdate,
@@ -32,6 +33,8 @@ const DEFAULT_SETTINGS: ExamSettings = {
   shuffleQuestions: false,
   shuffleChoices: false,
   allowPractice: true,
+  preventScreenshot: false,
+  maxLeaves: 0,
 };
 const mockSettings = new Map<number, ExamSettings>();
 export const mockSettingsOf = (examId: number): ExamSettings =>
@@ -138,10 +141,25 @@ export const teacherService = {
     return teacherService.examDetail(examId);
   },
 
+  /** Sửa câu hỏi của đề giáo viên (thay toàn bộ). */
+  async updateQuestions(examId: number, questions: DraftQuestion[]): Promise<ExamDetail> {
+    if (!config.useMock) return http.put<ExamDetail>(`/exams/${examId}/questions`, { questions });
+    throw new ApiError('Chế độ mock chưa hỗ trợ sửa câu hỏi.', 400);
+  },
+
   /** Nhân bản đề → đề mới đang ẩn. */
   async duplicate(examId: number): Promise<{ examId: number }> {
     if (!config.useMock) return http.post<{ examId: number }>(`/exams/${examId}/duplicate`);
     throw new ApiError('Chế độ mock chưa hỗ trợ nhân bản đề.', 400);
+  },
+
+  /** Nhận xét của giáo viên cho một bài làm (rỗng = xoá). */
+  async saveComment(examId: number, attemptId: number, comment: string): Promise<void> {
+    if (!config.useMock) {
+      await http.put<unknown>(`/exams/${examId}/attempts/${attemptId}/comment`, { comment });
+      return;
+    }
+    throw new ApiError('Chế độ mock chưa hỗ trợ nhận xét.', 400);
   },
 
   /** Cho học sinh làm lại: xoá một bài làm của đề. */

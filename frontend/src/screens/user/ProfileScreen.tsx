@@ -22,6 +22,7 @@ import EmojiBadge from '../../components/EmojiBadge';
 import ErrorView from '../../components/ErrorView';
 import { CircleButton, GameButton, WoodLabel } from '../../components/game';
 import LoadingView from '../../components/LoadingView';
+import MyClassesCard from '../../components/MyClassesCard';
 import { Animated, Float, PopIn, listEntering } from '../../components/motion';
 import TextField from '../../components/TextField';
 import { useAuth } from '../../hooks/useAuth';
@@ -316,6 +317,11 @@ export default function ProfileScreen({ navigation }: Props) {
   // Khối 2: Thành tích học tập + Trạng thái kết quả + Nút Đăng xuất
   const statsAndActionsSection = (
     <YStack gap={14}>
+      {/* Lớp của em: nhập mã lớp thầy cô gửi */}
+      <Animated.View entering={listEntering(1)}>
+        <MyClassesCard />
+      </Animated.View>
+
       {/* Bảng thành tích học tập */}
       <Animated.View entering={listEntering(1)}>
         <YStack gap={8}>

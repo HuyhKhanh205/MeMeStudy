@@ -75,6 +75,7 @@ export default function ResultScreen({ navigation, route }: Props) {
   const reviewHidden =
     scoreHidden || Boolean(result.reviewHidden || savedAttempt?.reviewHidden) || answersMissing;
   const canPractice = currentExam?.allowPractice !== false && !reviewHidden;
+  const teacherComment = result.teacherComment ?? savedAttempt?.teacherComment ?? null;
   const total = result.totalQuestions || 10;
   const stars = starCount(score);
   const wrongCount = total - result.correctCount;
@@ -376,6 +377,19 @@ export default function ResultScreen({ navigation, route }: Props) {
         </Pressable>
       </View>
 
+      {teacherComment ? (
+        <View
+          style={styles.commentBox}
+          accessibilityLabel={`Nhận xét của giáo viên: ${teacherComment}`}
+        >
+          <Ionicons name="chatbox-ellipses-outline" size={18} color="#0369a1" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.commentTitle}>Nhận xét của giáo viên</Text>
+            <Text style={styles.commentText}>{teacherComment}</Text>
+          </View>
+        </View>
+      ) : null}
+
       {reviewHidden ? (
         <View style={styles.lockedReview} accessibilityLiveRegion="polite">
           <Ionicons name="lock-closed-outline" size={18} color="#475569" />
@@ -633,6 +647,26 @@ const styles = StyleSheet.create({
     fontFamily: gameFonts.bodyBold,
     fontSize: 14,
     color: '#92400e',
+  },
+  commentBox: {
+    flexDirection: 'row',
+    gap: 8,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: '#f0f9ff',
+    borderWidth: 2,
+    borderColor: '#bae6fd',
+  },
+  commentTitle: {
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 13,
+    color: '#0369a1',
+  },
+  commentText: {
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 14,
+    color: '#0f172a',
+    marginTop: 2,
   },
   lockedReview: {
     flexDirection: 'row',

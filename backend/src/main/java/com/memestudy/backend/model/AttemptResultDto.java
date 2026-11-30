@@ -28,6 +28,12 @@ public class AttemptResultDto {
     /** ISO-8601: lúc được xem điểm / xem lại; null = không bao giờ (hoặc đã được xem). */
     private String scoreAvailableAt;
     private String reviewAvailableAt;
+    /** Số giây nộp sau khi hết giờ (máy chủ tự tính từ lúc bắt đầu). */
+    private Integer lateSeconds;
+    /** Số lần học sinh rời ứng dụng trong lúc làm bài (app báo lên). */
+    private Integer leaveCount;
+    /** Nhận xét của giáo viên cho bài làm. */
+    private String teacherComment;
 
     public static class QuestionReviewItem {
         private int questionId;
@@ -266,6 +272,16 @@ public class AttemptResultDto {
         c.reviewHidden = reviewHidden;
         c.scoreAvailableAt = scoreAvailableAt;
         c.reviewAvailableAt = reviewAvailableAt;
+        c.lateSeconds = lateSeconds;
+        c.leaveCount = leaveCount;
+        c.teacherComment = teacherComment;
         return c;
     }
+
+    public Integer getLateSeconds() { return lateSeconds; }
+    public void setLateSeconds(Integer v) { lateSeconds = v; }
+    public String getTeacherComment() { return teacherComment; }
+    public void setTeacherComment(String v) { teacherComment = v; }
+    public Integer getLeaveCount() { return leaveCount; }
+    public void setLeaveCount(Integer v) { leaveCount = v; }
 }

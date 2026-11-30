@@ -142,34 +142,101 @@ public final class ExamImportService {
         }
         parts.add(Part.fromText("Hãy trích xuất các câu hỏi trắc nghiệm trong tài liệu trên theo đúng khuôn JSON."));
 
-        String model = AiExplainService.envOrDefault("GEMINI_MODEL", AiExplainService.DEFAULT_GEMINI_MODEL);
-        GenerateContentConfig config = GenerateContentConfig.builder()
-                .systemInstruction(Content.fromParts(Part.fromText(SYSTEM_PROMPT)))
-                .responseMimeType("application/json")
-                .responseJsonSchema(responseSchema())
-                .temperature(0.2f)
-                .httpOptions(HttpOptions.builder().timeout(GEMINI_TIMEOUT_MS).build())
-                .build();
-
-        String raw;
         long started = System.currentTimeMillis();
-        try {
-            GenerateContentResponse response = AiExplainService.getGeminiClient().models.generateContent(
-                    model, Content.fromParts(parts.toArray(new Part[0])), config);
-            raw = response.text();
-        } catch (ApiException e) {
-            System.err.println("[AI] Gemini import error " + e.code() + ": " + e.getMessage());
-            throw new ImportException(e.code() == 429 ? 429 : 502, e.code() == 429
-                    ? "Gemini đang hết lượt hoặc quá tải, thử lại sau ít phút nhé."
-                    : "Gemini không đọc được file này (lỗi " + e.code() + "). Thử file khác hoặc lưu lại dạng PDF.");
-        } catch (RuntimeException e) {
-            System.err.println("[AI] Gemini import failed: " + e);
-            throw new ImportException(502, "Không kết nối được Gemini (mạng chậm hoặc file quá dài). Thử lại nhé.");
-        }
+        String raw = callGemini(SYSTEM_PROMPT, parts, 0.2f,
+                "Gemini không đọc được file này (lỗi %d). Thử file khác hoặc lưu lại dạng PDF.");
         System.out.println("[AI] Gemini đọc đề \"" + safeName(fileName) + "\" (" + kind + ", "
                 + data.length / 1024 + " KB) trong " + (System.currentTimeMillis() - started) + " ms");
 
-        return normalize(raw);
+        return normalize(raw, false);
+    }
+
+    public static final int MAX_GENERATE = 30;
+
+    private static final String GENERATE_PROMPT = String.join("\n",
+            "Bạn là giáo viên tiếng Anh tiểu học giàu kinh nghiệm, soạn đề cho ứng dụng MeMeStudy.",
+            "Nhiệm vụ: soạn câu hỏi TRẮC NGHIỆM tiếng Anh mới theo chủ đề giáo viên yêu cầu.",
+            "Quy tắc:",
+            "- Mỗi câu có đúng 4 lựa chọn, chỉ 1 đáp án đúng, không có lựa chọn kiểu \"cả A và B\".",
+            "- Đúng chương trình tiếng Anh tiểu học Việt Nam (lớp 1–5), từ vựng và ngữ pháp vừa sức, câu ngắn.",
+            "- Đa dạng dạng câu: chọn từ đúng, điền vào chỗ trống (dùng ____), chọn từ khác loại, trả lời câu hỏi, sắp xếp ý...",
+            "- Vị trí đáp án đúng phải phân bố đều (không dồn vào A).",
+            "- Không lặp lại câu; nội dung an toàn, phù hợp trẻ em.",
+            "- Không viết số thứ tự câu và không viết chữ A./B./C./D. trước lựa chọn.",
+            "- correctIndex tính từ 0. answerFromDocument luôn là false.",
+            "- explanation: 1–2 câu tiếng Việt ngắn gọn giải thích vì sao đáp án đúng.",
+            "- listeningText: để trống \"\" với câu thường. Chỉ khi được yêu cầu có câu NGHE thì với khoảng 1/3 số câu,"
+                    + " viết listeningText là 1–2 câu tiếng Anh ngắn để máy đọc cho học sinh nghe;"
+                    + " content khi đó là câu hỏi về điều nghe được (vd \"What does Tom like?\"), không chép lại lời đọc.",
+            "- title: tên đề ngắn gọn bằng tiếng Việt, có nhắc chủ đề.",
+            "- Nếu yêu cầu không liên quan đến học tập hoặc không phù hợp trẻ em thì trả về questions là mảng rỗng.");
+
+    /**
+     * Gemini soạn đề mới theo chủ đề (chưa lưu, giáo viên xem lại như bản nháp khi tải file).
+     *
+     * @param topic     chủ đề / bài học, vd "Unit 6: Our School — từ vựng đồ dùng học tập"
+     * @param count     số câu (1–30)
+     * @param level     khối lớp, vd "Lớp 4" (có thể rỗng)
+     * @param listening có thêm câu nghe (máy đọc bằng giọng tiếng Anh) hay không
+     * @param notes     yêu cầu thêm của giáo viên (có thể rỗng)
+     */
+    public static Map<String, Object> generate(String topic, int count, String level, boolean listening, String notes) {
+        if (AiExplainService.geminiKey() == null) {
+            throw new ImportException(503,
+                    "Máy chủ chưa bật Gemini (thiếu GOOGLE_API_KEY trong backend/ai.local.properties) nên chưa soạn đề được.");
+        }
+        String t = topic == null ? "" : topic.trim();
+        if (t.length() < 3) throw new ImportException(400, "Hãy nhập chủ đề cụ thể hơn (ít nhất 3 ký tự).");
+        if (t.length() > 300) throw new ImportException(400, "Chủ đề dài quá (tối đa 300 ký tự).");
+        if (count < 1 || count > MAX_GENERATE) {
+            throw new ImportException(400, "Số câu từ 1 đến " + MAX_GENERATE + ".");
+        }
+        StringBuilder ask = new StringBuilder();
+        ask.append("Chủ đề: ").append(t).append("\n");
+        String lv = level == null ? "" : level.trim();
+        if (!lv.isEmpty()) ask.append("Khối lớp: ").append(clip(lv, 40)).append("\n");
+        ask.append("Số câu cần soạn: đúng ").append(count).append(" câu.\n");
+        ask.append(listening
+                ? "Có câu NGHE: khoảng 1/3 số câu dùng listeningText.\n"
+                : "Không có câu nghe: listeningText luôn là chuỗi rỗng.\n");
+        String n = notes == null ? "" : notes.trim();
+        if (!n.isEmpty()) ask.append("Yêu cầu thêm của giáo viên: ").append(clip(n, 500)).append("\n");
+
+        long started = System.currentTimeMillis();
+        String raw = callGemini(GENERATE_PROMPT, List.of(Part.fromText(ask.toString())), 0.7f,
+                "Gemini chưa soạn được đề (lỗi %d). Thử lại nhé.");
+        System.out.println("[AI] Gemini soạn " + count + " câu theo chủ đề trong "
+                + (System.currentTimeMillis() - started) + " ms");
+        Map<String, Object> result = normalize(raw, true);
+        @SuppressWarnings("unchecked")
+        List<DraftQuestion> qs = (List<DraftQuestion>) result.get("questions");
+        if (qs.size() > count) qs.subList(count, qs.size()).clear();
+        return result;
+    }
+
+    /** Gọi Gemini với khuôn JSON chung; lỗi → ImportException có thông báo tiếng Việt. */
+    private static String callGemini(String systemPrompt, List<Part> parts, float temperature, String apiErrorFormat) {
+        String model = AiExplainService.envOrDefault("GEMINI_MODEL", AiExplainService.DEFAULT_GEMINI_MODEL);
+        GenerateContentConfig config = GenerateContentConfig.builder()
+                .systemInstruction(Content.fromParts(Part.fromText(systemPrompt)))
+                .responseMimeType("application/json")
+                .responseJsonSchema(responseSchema())
+                .temperature(temperature)
+                .httpOptions(HttpOptions.builder().timeout(GEMINI_TIMEOUT_MS).build())
+                .build();
+        try {
+            GenerateContentResponse response = AiExplainService.getGeminiClient().models.generateContent(
+                    model, Content.fromParts(parts.toArray(new Part[0])), config);
+            return response.text();
+        } catch (ApiException e) {
+            System.err.println("[AI] Gemini error " + e.code() + ": " + e.getMessage());
+            throw new ImportException(e.code() == 429 ? 429 : 502, e.code() == 429
+                    ? "Gemini đang hết lượt hoặc quá tải, thử lại sau ít phút nhé."
+                    : String.format(apiErrorFormat, e.code()));
+        } catch (RuntimeException e) {
+            System.err.println("[AI] Gemini failed: " + e);
+            throw new ImportException(502, "Không kết nối được Gemini (mạng chậm hoặc nội dung quá dài). Thử lại nhé.");
+        }
     }
 
     // ---------------------------------------------------------------- Làm sạch kết quả của AI
@@ -179,6 +246,11 @@ public final class ExamImportService {
             "^\\s*(?:(?:Câu|Question|Q)\\s*)?\\d{1,3}\\s*[\\.\\):]\\s*", Pattern.CASE_INSENSITIVE);
 
     static Map<String, Object> normalize(String raw) {
+        return normalize(raw, false);
+    }
+
+    /** @param generated true = Gemini tự soạn theo chủ đề (mọi đáp án cần giáo viên xác nhận; có thể có lời đọc). */
+    static Map<String, Object> normalize(String raw, boolean generated) {
         JsonNode root;
         try {
             root = JSON.readTree(raw == null ? "" : raw);
@@ -205,7 +277,7 @@ public final class ExamImportService {
                 continue;
             }
             int correct = q.path("correctIndex").asInt(-1);
-            boolean fromDoc = q.path("answerFromDocument").asBoolean(false);
+            boolean fromDoc = !generated && q.path("answerFromDocument").asBoolean(false);
             if (correct < 0 || correct >= choices.size()) {
                 correct = 0;
                 fromDoc = false;
@@ -218,10 +290,16 @@ public final class ExamImportService {
             d.setCorrectIndex(correct);
             d.setExplanation(clip(q.path("explanation").asText("").trim(), 1000));
             d.setAnswerFromDocument(fromDoc);
+            String listen = generated ? clip(q.path("listeningText").asText("").trim(), 600) : "";
+            if (!listen.isEmpty()) d.setAudioUrl("tts:" + listen);
             questions.add(d);
             if (questions.size() >= MAX_QUESTIONS) break;
         }
 
+        if (questions.isEmpty() && generated) {
+            throw new ImportException(422,
+                    "Gemini chưa soạn được câu nào cho chủ đề này. Hãy mô tả chủ đề học tập cụ thể hơn.");
+        }
         if (questions.isEmpty()) {
             throw new ImportException(422,
                     "Không tìm thấy câu hỏi trắc nghiệm nào trong file. Hãy kiểm tra file có câu hỏi kèm các lựa chọn A, B, C, D.");
@@ -229,7 +307,9 @@ public final class ExamImportService {
         if (skipped > 0) {
             warnings.add("Đã bỏ " + skipped + " câu thiếu nội dung hoặc có ít hơn 2 lựa chọn.");
         }
-        if (aiAnswered > 0) {
+        if (generated) {
+            warnings.add("Đề do Gemini soạn — hãy đọc lại từng câu và bấm chọn đáp án đúng để xác nhận trước khi tạo đề.");
+        } else if (aiAnswered > 0) {
             warnings.add(aiAnswered + " câu không có đáp án trong file — Gemini tự giải, hãy kiểm tra lại các câu được đánh dấu.");
         }
 
@@ -253,7 +333,9 @@ public final class ExamImportService {
                         "correctIndex", Map.of("type", "integer", "description", "Vị trí đáp án đúng, tính từ 0"),
                         "answerFromDocument", Map.of("type", "boolean",
                                 "description", "true nếu đáp án lấy từ tài liệu, false nếu AI tự giải"),
-                        "explanation", Map.of("type", "string", "description", "Giải thích ngắn bằng tiếng Việt")),
+                        "explanation", Map.of("type", "string", "description", "Giải thích ngắn bằng tiếng Việt"),
+                        "listeningText", Map.of("type", "string",
+                                "description", "Lời tiếng Anh để máy đọc (chỉ câu nghe khi soạn đề), câu thường để rỗng")),
                 "required", List.of("content", "choices", "correctIndex", "answerFromDocument", "explanation"));
         return Map.of(
                 "type", "object",

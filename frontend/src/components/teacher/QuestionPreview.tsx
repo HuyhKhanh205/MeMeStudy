@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing } from '../../theme';
-import type { TeacherQuestion } from '../../types';
+import type { QuestionStat, TeacherQuestion } from '../../types';
 import { emojiNameOf, resolveMediaUri } from '../../utils/media';
 import AudioPlayer from '../AudioPlayer';
 import Emoji from '../Emoji';
@@ -29,12 +29,17 @@ export default function QuestionPreview({
   index,
   meta,
   collapsible = false,
+  stats,
 }: {
   question: TeacherQuestion;
   index: number;
   meta?: string;
   collapsible?: boolean;
+  /** Thống kê bài làm của học sinh (màn Chi tiết đề). */
+  stats?: QuestionStat;
 }) {
+  const rate =
+    stats && stats.answered > 0 ? Math.round((stats.correct * 100) / stats.answered) : null;
   const [open, setOpen] = useState(!collapsible);
   const kind = questionKind(q);
   const correctIdx = q.choices.findIndex((c) => c.id === q.correctChoiceId);
@@ -113,17 +118,31 @@ export default function QuestionPreview({
           {audioUri ? (
             <AudioPlayer key={audioUri} uri={audioUri} />
           ) : q.audioUrl ? (
-            <Text style={styles.meta}>Audio mẫu (giả lập, không có file): {q.audioUrl}</Text>
+            <Text style={styles.meta}>Audio mẫu (không có file): {q.audioUrl}</Text>
           ) : null}
 
+          {stats ? (
+            <Text
+              style={[styles.statLine, rate != null && rate < 50 ? styles.statHard : null]}
+              accessibilityLabel={`${stats.correct} trên ${stats.answered} học sinh làm đúng`}
+            >
+              {stats.answered === 0
+                ? 'Chưa có học sinh trả lời'
+                : `Đúng ${stats.correct}/${stats.answered} (${rate}%)${stats.blank ? ` · bỏ trống ${stats.blank}` : ''}${rate != null && rate < 50 ? ' · câu khó' : ''}`}
+            </Text>
+          ) : null}
           {q.choices.map((c, i) => {
             const isCorrect = c.id === q.correctChoiceId;
+            const picked = stats?.choiceCounts[String(c.id)] ?? 0;
             return (
               <View key={c.id} style={[styles.choice, isCorrect && styles.choiceCorrect]}>
                 <Text style={[styles.letter, isCorrect && styles.letterCorrect]}>{LETTERS[i]}</Text>
                 <Text style={[styles.choiceText, isCorrect && styles.choiceTextCorrect]}>
                   {c.content}
                 </Text>
+                {stats && stats.answered > 0 ? (
+                  <Text style={styles.pickCount}>{picked} HS</Text>
+                ) : null}
                 {isCorrect ? (
                   <Ionicons
                     name="checkmark"
@@ -181,4 +200,7 @@ const styles = StyleSheet.create({
   choiceText: { flex: 1, fontSize: 14, color: colors.text },
   choiceTextCorrect: { fontWeight: '600', color: '#166534' },
   explanation: { fontSize: 13, color: colors.textMuted, lineHeight: 19 },
+  statLine: { fontSize: 13, fontWeight: '600', color: '#15803D' },
+  statHard: { color: '#B91C1C' },
+  pickCount: { fontSize: 12, color: colors.textMuted, minWidth: 40, textAlign: 'right' },
 });
