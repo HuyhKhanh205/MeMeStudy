@@ -18,10 +18,10 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
   - 3 vòng thi với trạng thái đã xong / đang thi / khoá;
   - đề giáo viên giao;
   - tiến độ học tập.
-- Mỗi vòng thi có 3 bài, mỗi bài 10 câu. Làm xong các bài thì mở khoá vòng tiếp theo.
+- Mỗi vòng thi có 3 bài, mỗi bài 10 câu. Làm xong các bài thì mở khoá vòng tiếp theo. Bài đã làm có thể ôn lại, kể cả bài của đợt thi đã kết thúc.
 - Màn làm bài:
   - đồng hồ đếm ngược, hết giờ tự nộp;
-  - câu hỏi nghe và câu hỏi hình;
+  - câu hỏi nghe (phát audio thật, có thanh tiến độ) và câu hỏi hình;
   - hỏi lại khi bấm thoát giữa chừng;
   - nộp lỗi mạng thì giữ nguyên đáp án để nộp lại.
 - Màn kết quả:
@@ -33,11 +33,14 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
 
 **Giáo viên / Quản trị**
 - Dashboard thống kê, danh sách câu hỏi, danh sách đề và vòng thi.
-- **Tải đề lên bằng AI**:
-  1. Chọn file PDF, Word (`.docx`), ảnh chụp đề hoặc `.txt`.
-  2. Gemini đọc đề và tách thành câu hỏi trắc nghiệm.
-  3. Giáo viên xem lại: sửa nội dung, đổi đáp án đúng, xoá câu.
-  4. Tạo bài kiểm tra; bài hiện ngay ở mục "Đề kiểm tra giáo viên giao" của học sinh.
+- **Soạn đề kiểm tra**, theo một trong hai cách:
+  - tải file PDF, Word (`.docx`), ảnh chụp đề hoặc `.txt` lên để Gemini tách thành câu hỏi trắc nghiệm;
+  - **soạn thủ công** từ đầu.
+
+  Sau đó giáo viên:
+  1. Sửa nội dung câu, các lựa chọn (2–4), đáp án đúng và lời giải; thêm hoặc xoá câu.
+  2. **Gắn ảnh** (từ thư viện ảnh) hoặc **audio** (MP3/M4A/WAV…) cho từng câu: câu có audio thành câu nghe, câu có ảnh thành câu hình. Nghe thử được ngay trên màn soạn đề.
+  3. Tạo bài kiểm tra; bài hiện ngay ở mục "Đề kiểm tra giáo viên giao" của học sinh.
 - Xoá đề đã tải lên.
 
 **Khác**
@@ -210,7 +213,9 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | GET | `/questions` | Danh sách câu hỏi (giáo viên) |
 | GET | `/ai/status` | AI đã bật chưa |
 | POST | `/ai/explain` | Cú AI giải thích câu sai |
-| GET / POST | `/exams` | Danh sách đề / tạo đề (giáo viên) |
+| GET / POST | `/exams` | Danh sách đề / tạo đề (giáo viên); câu hỏi có thể kèm `imageUrl` / `audioUrl` dạng `media:<id>` |
+| POST | `/media` | Giáo viên tải ảnh (≤ 3 MB) / audio (≤ 10 MB) dạng base64 → `{ url: "media:<id>" }`. Backend nhận dạng loại file theo nội dung |
+| GET | `/media/{id}` | Trả file ảnh / audio (không cần token, hỗ trợ `Range` để tua audio) |
 | POST | `/exams/import` | Gửi file đề (base64), AI tách câu hỏi, trả bản nháp |
 | DELETE | `/exams/{id}` | Xoá đề giáo viên đã tải lên |
 
@@ -231,7 +236,9 @@ Chi tiết từng bước: [docs/ke-hoach-hoan-thien-va-deploy.md](docs/ke-hoach
 ## Hạn chế đã biết
 
 - **Đáp án đúng có trong dữ liệu gửi về app** (`GET /user-data`). App tự tính phần xem lại bài trên máy, nên học sinh rành kỹ thuật có thể xem đáp án qua công cụ mạng của trình duyệt. Điểm vẫn do backend chấm. Hướng sửa: bỏ đáp án khỏi `/user-data`, màn kết quả lấy từ `/attempts/{id}/review`.
-- **Admin chưa thêm / sửa / xoá được câu hỏi và vòng thi gốc.** Hiện chỉ tạo đề qua chức năng tải đề bằng AI.
+- **Admin chưa sửa / xoá được câu hỏi của các vòng thi gốc.** Giáo viên tạo đề mới (soạn tay hoặc bằng AI), xoá được đề mình tạo, nhưng chưa sửa được đề sau khi tạo.
+- **File ảnh / audio tải lên rồi bỏ dở** (không tạo đề) vẫn nằm trong database. Xoá đề thì file của đề bị xoá theo.
+- **Dữ liệu mẫu cũ không có file audio thật:** các câu nghe mẫu chỉ giả lập phát 6 giây. Đề giáo viên tự soạn mới có audio thật.
 - **Tài khoản demo dùng mật khẩu công khai** `123456`.
 
 ## Kiểm tra code

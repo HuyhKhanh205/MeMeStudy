@@ -63,7 +63,7 @@ Lịch sử merge: PR #1 (27/10) → #2 (05/11) → #3 Khanh (06/11) → #4 + me
 - Làm bài theo Figma Style A: đồng hồ đếm ngược tự nộp, thanh bước, câu nghe/hình, hỏi lại khi thoát giữa chừng.
 - Kết quả: điểm, sao, thời gian, đúng/sai, **xem lại đáp án và giải thích từng câu**, **hỏi Cú AI giải thích riêng từng câu sai** (AI basic).
 - Lịch sử kết quả; Cá nhân: thông tin, **sửa hồ sơ**, **đổi mật khẩu**, đăng xuất; popup thông báo trong app.
-- Giáo viên/Admin: Dashboard thống kê, danh sách câu hỏi, danh sách đề (**chỉ xem**).
+- Giáo viên/Admin: Dashboard thống kê, danh sách câu hỏi, danh sách đề, **soạn đề kiểm tra** (thủ công hoặc nhờ Gemini đọc file) **có gắn ảnh / audio cho từng câu** (30/11), xoá đề đã tạo.
 
 **Backend (Java)**
 - API: `POST /auth/login`, `POST /auth/register`, `GET /auth/me`, `GET /auth/profile`, `PUT /auth/profile`, `PUT /auth/password`, `GET /rounds`, `GET /rounds/{id}`, `POST /rounds/{id}/attempts`, `POST /attempts/{id}/submit`, `GET /attempts`, `GET /attempts/{id}/review`, `GET /questions`, `GET /user-data`, `GET /health`, **`POST /ai/explain`**, **`GET /ai/status`** (AI basic), **`GET/POST /exams`**, **`POST /exams/import`**, **`DELETE /exams/{id}`** (giáo viên tải đề lên bằng Gemini).

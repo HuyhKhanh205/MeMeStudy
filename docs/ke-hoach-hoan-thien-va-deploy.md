@@ -1,7 +1,7 @@
 # Rà soát chức năng chưa hoàn thiện & kế hoạch deploy — MeMeStudy
 
 > Ngày rà soát: 26/11/2026 · Nhánh `Khanh-AI-Gemini-TaiDe` (commit `b41e312`) · Người rà: Khánh (có AI hỗ trợ)
-> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2). **Đã có `Dockerfile` + `eas.json`** (mục 3.3, chạy thử ở mục 3.7). **Cập nhật 30/11: đã sửa nốt L6, L7 và dọn dẹp mục 2.4** (kết quả ở mục 2.5); **sửa thêm lỗ hổng phân quyền** (mục 2.6).
+> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2). **Đã có `Dockerfile` + `eas.json`** (mục 3.3, chạy thử ở mục 3.7). **Cập nhật 30/11: đã sửa nốt L6, L7 và dọn dẹp mục 2.4** (kết quả ở mục 2.5); **sửa thêm lỗ hổng phân quyền** (mục 2.6); **sửa lỗi nộp bài + thêm ảnh/audio cho câu hỏi** (mục 2.7).
 > Đi kèm: [bao-cao-tien-do.md](bao-cao-tien-do.md) · [ke-hoach-tong-the.md](ke-hoach-tong-the.md) · [ai-basic.md](ai-basic.md)
 
 ## 1. Tóm tắt
@@ -132,6 +132,62 @@ Kết quả kiểm tra:
   - token mock cũ còn trong trình duyệt bị từ chối, app đưa về màn đăng nhập đúng như mong muốn.
 
 **Chưa sửa (hạn chế đã biết):** `GET /user-data` vẫn gửi đáp án đúng cho học sinh, vì app tự tính phần xem lại bài trên máy. Điểm vẫn do backend chấm. Muốn sửa triệt để cần đổi màn Làm bài / Kết quả sang lấy đáp án từ `/attempts/{id}/review` sau khi nộp.
+
+### 2.7. Lỗi "nộp bài không được" + ảnh / audio cho câu hỏi (30/11/2026)
+
+**Nguyên nhân lỗi nộp bài.** App chỉ tạo lượt thi trên máy chủ **lúc bấm nộp**, còn máy chủ kiểm tra vòng thi theo trạng thái **chung** trong bảng `rounds`, không theo tiến độ của từng học sinh như app. Vì vậy học sinh làm xong bài mới bị báo lỗi trong 3 trường hợp:
+
+| Trường hợp | Máy chủ trả về (trước khi sửa) |
+| --- | --- |
+| Ôn lại bài của đợt 2025–2026 (Lịch sử → Kết quả → Làm lại) | 404 "Không tìm thấy vòng thi" (`findRoundById` chỉ tìm trong đợt 2026–2027) |
+| Học sinh mới làm **đề giáo viên giao** ở vòng chưa mở với mình (nút ở Trang chủ không kiểm tra khoá) | 400 "Vòng thi này chưa mở" |
+| Vòng mở theo app nhưng bảng `rounds` ghi `LOCKED` / `is_open = 0` | 400 "Vòng thi này chưa mở" |
+
+**Đã sửa:**
+
+- **Cùng một quy tắc ở backend và app** (`InMemoryStore.checkCanStartExam`, `getRoundsForUser`, mock `startAttempt`):
+  - đề giáo viên giao: luôn làm được;
+  - bài đã làm: luôn ôn lại được, kể cả của đợt đã kết thúc;
+  - còn lại: theo tiến độ riêng của học sinh.
+- **`findRoundById` tìm ở mọi đợt.**
+- **Màn Làm bài tạo lượt thi ngay khi mở bài.** Bài không làm được thì báo luôn và quay lại, không đợi tới lúc nộp. Nộp mà máy chủ báo 404 (ví dụ backend vừa khởi động lại) thì tự tạo lượt mới và nộp lại một lần.
+
+**Ảnh / audio cho câu hỏi:**
+
+- **Lưu trữ:** bảng mới `question_media` (MEDIUMBLOB trong MariaDB, để file không mất khi container trên cloud khởi động lại). Database cũ tự được thêm bảng khi backend khởi động. Câu hỏi lưu `image_url` / `audio_url` dạng `media:<id>`.
+- **API:**
+  - `POST /media` (giáo viên): nhận dạng loại file theo **nội dung** (JPG/PNG/GIF/WEBP, MP3/M4A/AAC/WAV/OGG/WEBM), chặn file khác (ví dụ HTML giả làm ảnh), giới hạn ảnh 3 MB và audio 10 MB.
+  - `GET /media/{id}`: hỗ trợ `Range`, có `nosniff` và cache lâu dài.
+  - Tạo đề chỉ nhận `media:<id>` có thật và đúng loại; xoá đề thì xoá file theo.
+- **App:**
+  - Màn soạn đề (`ExamImportScreen` + `components/exam/DraftQuestionCard.tsx`): soạn thủ công không cần file, thêm câu, sửa từng lựa chọn (2–4), lời giải, thêm / đổi / bỏ ảnh (`expo-image-picker`, nén 0.6) và audio (`expo-document-picker`), nghe thử (`components/AudioPlayer.tsx`).
+  - Màn Làm bài: hiện ảnh thật (`expo-image`) và phát audio thật (`expo-audio`, hook `hooks/useAudioClip.ts`) kèm thanh tiến độ. Dữ liệu mẫu cũ vẫn dùng emoji và audio giả lập.
+  - Tiêu đề đề giáo viên giao hiện tên đề thay cho "Bài 0".
+- **Quyền app:** plugin `expo-audio` tắt ghi âm và phát nền; `expo-image-picker` tắt camera và micro. Bản Android chỉ xin `MODIFY_AUDIO_SETTINGS`, quyền đọc/ghi bộ nhớ và `INTERNET`.
+
+**Kết quả kiểm tra (backend thật + MariaDB):**
+
+- **Bảng kiểm tra từng bài:**
+  - vòng 1–2 và bài đợt cũ đã làm bắt đầu được;
+  - vòng 3 bị chặn kèm lý do.
+- **Học sinh mới (tài khoản tạm, đã xoá sau khi thử): 9/9 trường hợp đạt.**
+  - đề giáo viên giao làm được dù vòng đang khoá;
+  - vòng khoá và bài đợt cũ chưa làm bị chặn đúng.
+- **Media: 21/21 trường hợp đạt:**
+  - 401 / 403;
+  - nhận dạng WAV dù khai sai mime;
+  - HTML giả → 415, ảnh > 3 MB → 413;
+  - Range 206 / 416;
+  - chặn gắn media sai loại hoặc không tồn tại;
+  - loại câu LISTENING / IMAGE / TEXT đúng;
+  - xoá đề xoá luôn file.
+- **Các bộ kiểm tra cũ vẫn đạt:** 20 + 20 + 6 + 7 trường hợp.
+- **App web:**
+  - giáo viên soạn tay đề 2 câu: câu 1 có audio (nghe thử chạy), câu 2 có ảnh; bị chặn khi còn lựa chọn trống; tạo đề thành công;
+  - học sinh mở đề: lượt thi được tạo ngay khi mở; nghe audio thật (tải theo Range, 206); ảnh 320×200 hiển thị; nộp bài 100/100.
+  - Đề thử đã xoá, database về như cũ.
+- `tsc` / lint sạch, `expo-doctor` 21/21, `expo export --platform android` build được.
+- **Chưa thử:** trên điện thoại thật (chọn ảnh từ thư viện, phát audio qua loa), build lại Docker image (Docker Desktop đang tắt).
 
 ## 3. Kế hoạch deploy
 
