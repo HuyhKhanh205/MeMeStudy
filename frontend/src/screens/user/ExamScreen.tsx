@@ -3,10 +3,8 @@ import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,7 +22,6 @@ import {
   SpeechBubble,
   StarIcon,
   StepProgress,
-  type AnswerKind,
 } from '../../components/game';
 import Emoji from '../../components/Emoji';
 import type { EmojiName } from '../../components/emojiAssets';
@@ -37,8 +34,6 @@ import {
   getRuntimeAttempts,
   syncUserDataFromBackend,
   mockExams,
-  mockQuestionsData,
-  mockRounds,
   type Exam,
   type MockQuestionItem,
 } from '../../services/mock/data';
@@ -60,19 +55,22 @@ export default function ExamScreen({ navigation, route }: Props) {
   const targetExamId: number | undefined = routeParams?.examId;
   const mode: 'exam' | 'practice' = routeParams?.mode === 'practice' ? 'practice' : 'exam';
 
-  // Tìm bài thi tương ứng
-  const roundExams = mockExams.filter((e) => e.roundId === roundId);
-  const exam: Exam =
-    (targetExamId ? roundExams.find((e) => e.id === targetExamId) : undefined) ??
-    roundExams[0] ?? {
-      id: 201,
-      roundId: 2,
-      order: 1,
-      title: 'Bài 1: Hobbies & Sports',
-      questionCount: 10,
-      durationMinutes: 15,
-      questionIds: [],
-    };
+  // Tìm bài thi tương ứng (useMemo để `exam` giữ nguyên giữa các lần render)
+  const exam: Exam = useMemo(() => {
+    const roundExams = mockExams.filter((e) => e.roundId === roundId);
+    return (
+      (targetExamId ? roundExams.find((e) => e.id === targetExamId) : undefined) ??
+      roundExams[0] ?? {
+        id: 201,
+        roundId: 2,
+        order: 1,
+        title: 'Bài 1: Hobbies & Sports',
+        questionCount: 10,
+        durationMinutes: 15,
+        questionIds: [],
+      }
+    );
+  }, [roundId, targetExamId]);
 
   // Lấy 10 câu hỏi của bài thi
   const questions: MockQuestionItem[] = mockApi.getQuestionsForExam(exam.id);
@@ -80,8 +78,10 @@ export default function ExamScreen({ navigation, route }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [startedAt] = useState(Date.now());
+  const [startedAt] = useState(() => Date.now());
   const submittedRef = useRef(false);
+  // Bản "state" của submittedRef để bật/tắt chặn thoát (không đọc ref trong lúc render)
+  const [submitted, setSubmitted] = useState(false);
   // Lượt thi đã tạo trên máy chủ: nộp lại sau lỗi mạng sẽ dùng lại, không tạo lượt mới
   const attemptIdRef = useRef<number | null>(null);
 
@@ -90,17 +90,12 @@ export default function ExamScreen({ navigation, route }: Props) {
   const [audioPlayCount, setAudioPlayCount] = useState(0);
   const audioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Hạn giờ đếm ngược
-  const expiresAt = new Date(startedAt + exam.durationMinutes * 60_000).toISOString();
-  const { label: timeLeft, secondsLeft } = useCountdown(expiresAt, () => {
-    void handleAutoSubmit();
-  });
-
-  // Dừng phát audio khi đổi câu
-  useEffect(() => {
+  // Đổi câu: dừng audio đang phát rồi chuyển câu (làm ngay trong sự kiện, không cần useEffect)
+  const goToQuestion = useCallback((next: number | ((i: number) => number)) => {
     setIsPlayingAudio(false);
     if (audioTimerRef.current) clearTimeout(audioTimerRef.current);
-  }, [currentIndex]);
+    setCurrentIndex(next);
+  }, []);
 
   // Chặn thi lại bài thi chính thức đã hoàn thành (nếu không phải chế độ ôn tập)
   useEffect(() => {
@@ -149,7 +144,7 @@ export default function ExamScreen({ navigation, route }: Props) {
   };
 
   // Ngăn vô tình thoát khi đang thi
-  usePreventRemove(!submittedRef.current, ({ data }) => {
+  usePreventRemove(!submitted, ({ data }) => {
     if (submittedRef.current) {
       navigation.dispatch(data.action);
       return;
@@ -166,6 +161,7 @@ export default function ExamScreen({ navigation, route }: Props) {
   const submitExam = useCallback(async () => {
     if (submittedRef.current) return;
     submittedRef.current = true;
+    setSubmitted(true);
     setSubmitting(true);
 
     try {
@@ -206,6 +202,7 @@ export default function ExamScreen({ navigation, route }: Props) {
         return;
       }
       submittedRef.current = false;
+      setSubmitted(false);
       void showAlert(
         'Chưa nộp được bài',
         `${e?.message || 'Có lỗi xảy ra khi nộp bài.'}
@@ -218,6 +215,12 @@ export default function ExamScreen({ navigation, route }: Props) {
     void showAlert('Hết giờ làm bài!', 'Thời gian đã hết, hệ thống sẽ tự động nộp bài.');
     await submitExam();
   };
+
+  // Hạn giờ đếm ngược (đặt sau handleAutoSubmit để không dùng biến trước khi khai báo)
+  const expiresAt = new Date(startedAt + exam.durationMinutes * 60_000).toISOString();
+  const { label: timeLeft, secondsLeft } = useCountdown(expiresAt, () => {
+    void handleAutoSubmit();
+  });
 
   const handleSubmitPress = async () => {
     const unanswered = questions.length - Object.keys(answers).length;
@@ -378,7 +381,7 @@ export default function ExamScreen({ navigation, route }: Props) {
     <View style={styles.navBarRow}>
       <Pressable
         disabled={currentIndex === 0}
-        onPress={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+        onPress={() => goToQuestion((i) => Math.max(0, i - 1))}
         style={[styles.navBtn, currentIndex === 0 && styles.navBtnDisabled]}
       >
         <Ionicons name="arrow-back" size={16} color="#ffffff" />
@@ -387,7 +390,7 @@ export default function ExamScreen({ navigation, route }: Props) {
 
       {!isLast ? (
         <Pressable
-          onPress={() => setCurrentIndex((i) => Math.min(total - 1, i + 1))}
+          onPress={() => goToQuestion((i) => Math.min(total - 1, i + 1))}
           style={[styles.navBtn, styles.navBtnNext]}
         >
           <Text style={styles.navBtnText}>Câu sau</Text>
@@ -417,7 +420,7 @@ export default function ExamScreen({ navigation, route }: Props) {
         label={isLast ? 'Nộp bài ngay' : currentAnswered ? 'Tiếp tục' : 'Trả lời'}
         onPress={() => {
           if (isLast) void handleSubmitPress();
-          else setCurrentIndex((i) => Math.min(total - 1, i + 1));
+          else goToQuestion((i) => Math.min(total - 1, i + 1));
         }}
         disabled={submitting}
         loading={submitting}
@@ -464,7 +467,7 @@ export default function ExamScreen({ navigation, route }: Props) {
               total={total}
               current={currentIndex}
               isAnswered={(i) => answers[questions[i].id] != null}
-              onSelect={setCurrentIndex}
+              onSelect={goToQuestion}
             />
           </View>
 

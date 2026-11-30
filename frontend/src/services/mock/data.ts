@@ -962,7 +962,7 @@ export function getRoundProgress(
 // Lưu trữ runtime các attempt (giữ nguyên khi điều hướng các màn hình)
 let runtimeAttempts: ExamAttempt[] = [...initialAttempts];
 let activeUserId = 1;
-const listeners: Array<() => void> = [];
+const listeners: (() => void)[] = [];
 
 /**
  * Tính toán lại trạng thái mở khóa dây chuyền của các Vòng thi (Vòng 1 -> Vòng 2 -> Vòng 3)

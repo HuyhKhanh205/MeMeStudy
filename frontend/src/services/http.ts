@@ -1,8 +1,10 @@
-import axios, { AxiosError, type AxiosRequestConfig } from 'axios';
+import axios, { AxiosError, isAxiosError, type AxiosRequestConfig } from 'axios';
 import { ApiError, type ApiErrorBody } from '../types/api';
 import { config } from '../utils/config';
 import { tokenStorage } from '../utils/tokenStorage';
 
+// `axios.create` là cách chuẩn (bản ESM của axios không có named export `create`)
+// eslint-disable-next-line import/no-named-as-default-member
 const client = axios.create({
   baseURL: config.apiUrl,
   timeout: config.requestTimeoutMs,
@@ -33,7 +35,7 @@ function fallbackMessage(status: number): string {
 /** Chuẩn hóa mọi lỗi (axios, mạng, lỗi JS) thành ApiError. */
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
-  if (axios.isAxiosError<ApiErrorBody>(error)) {
+  if (isAxiosError<ApiErrorBody>(error)) {
     if (!error.response) {
       const message =
         error.code === AxiosError.ECONNABORTED

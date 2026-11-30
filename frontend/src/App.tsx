@@ -6,7 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 import { TamaguiProvider } from 'tamagui';
-import tamaguiConfig from '../tamagui.config';
+import { tamaguiConfig } from '../tamagui.config';
 import LoadingView from './components/LoadingView';
 import { AuthProvider } from './hooks/useAuth';
 import RootNavigator from './navigation/RootNavigator';

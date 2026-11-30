@@ -1,6 +1,9 @@
 package com.memestudy.backend.db;
 
 import com.memestudy.backend.config.AppConfig;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -15,6 +18,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import org.mindrot.jbcrypt.BCrypt;
 
@@ -93,6 +97,21 @@ public class DatabaseManager {
             mariaDbAvailable = false;
             throw e;
         }
+    }
+
+    /**
+     * Gọi trong {@code catch} của mỗi truy vấn trong InMemoryStore. Ở chế độ production: trả 503 cho
+     * request hiện tại thay vì để code phía sau lặng lẽ đọc/ghi dữ liệu tạm trong RAM (mất khi khởi động lại).
+     * Chạy ở máy thì không làm gì (giữ cách cũ: lỗi DB → dùng dữ liệu trong bộ nhớ).
+     */
+    public static void failIfProduction(Exception e) {
+        if (!AppConfig.isProduction()) {
+            return;
+        }
+        throw new WebApplicationException(e, Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                .type(MediaType.APPLICATION_JSON)
+                .entity(Map.of("message", "Máy chủ tạm thời không truy cập được cơ sở dữ liệu. Vui lòng thử lại sau."))
+                .build());
     }
 
     /** Chưa kết nối được thì thử lại, nhưng tối đa mỗi {@link #RETRY_INTERVAL_MS} một lần. */

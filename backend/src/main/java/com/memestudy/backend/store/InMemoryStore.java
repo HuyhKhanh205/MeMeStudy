@@ -299,6 +299,7 @@ public class InMemoryStore {
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] findByUsername error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
 
@@ -334,6 +335,7 @@ public class InMemoryStore {
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] findUserById error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
 
@@ -372,6 +374,7 @@ public class InMemoryStore {
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] registerUser error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
 
@@ -406,6 +409,7 @@ public class InMemoryStore {
                 ps.executeUpdate();
             } catch (Exception e) {
                 System.err.println("[MariaDB] updateUserProfile error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
 
@@ -434,6 +438,7 @@ public class InMemoryStore {
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] changeUserPassword select error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
 
@@ -459,6 +464,7 @@ public class InMemoryStore {
                 ps.executeUpdate();
             } catch (Exception e) {
                 System.err.println("[MariaDB] changeUserPassword update error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
 
@@ -501,6 +507,7 @@ public class InMemoryStore {
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] getRounds error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
         return Collections.unmodifiableList(ROUNDS);
@@ -553,6 +560,7 @@ public class InMemoryStore {
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] getQuestions error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
         return Collections.unmodifiableList(QUESTIONS);
@@ -601,7 +609,8 @@ public class InMemoryStore {
                         examOrder = rs.getInt("exam_order");
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                DatabaseManager.failIfProduction(e);
             }
         }
 
@@ -684,6 +693,7 @@ public class InMemoryStore {
                 return list;
             } catch (Exception e) {
                 System.err.println("[MariaDB] getResultsForUser error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
         return USER_RESULTS.computeIfAbsent(userId, k -> new CopyOnWriteArrayList<>());
@@ -767,6 +777,7 @@ public class InMemoryStore {
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] addResultForUser error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
 
@@ -999,6 +1010,7 @@ public class InMemoryStore {
                 }
             } catch (Exception e) {
                 System.err.println("[MariaDB] getUserBootstrapData error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
             }
         }
 

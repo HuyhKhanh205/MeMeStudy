@@ -59,7 +59,6 @@ function stripOwner<T>({ userId: _userId, ...rest }: Owned<T>): T {
   return rest as T;
 }
 
-const stripAnswer = ({ correctChoiceId: _answer, ...q }: Question): Question => q;
 const toRound = (r: SeasonRound): Round => ({
   id: r.id,
   title: r.title,
