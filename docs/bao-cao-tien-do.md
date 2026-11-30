@@ -31,7 +31,7 @@ Lịch sử merge: PR #1 (27/10) → #2 (05/11) → #3 Khanh (06/11) → #4 + me
 | Build Android (`npx expo export --platform android`) | ✅ OK — bundle 5.6 MB |
 | Build Web (`npx expo export --platform web`) | ✅ OK — bundle 3.5 MB |
 | Chạy thử Web, chế độ mock | ✅ Đăng nhập `user / 123456` → Trang chủ hiển thị đợt thi, 3 vòng, đề giáo viên giao, tiến độ; chuyển tab Vòng thi / Lịch sử / Cá nhân bình thường; không lỗi console |
-| Lint (`npx expo lint`) | ⚠️ 9 lỗi, 17 cảnh báo — chủ yếu luật mới của React Hooks (ExamScreen, useCountdown, motion.tsx); không làm hỏng build |
+| Lint (`npx expo lint`) | ✅ 0 lỗi, 0 cảnh báo (sửa 30/11; trước đó 9 lỗi, 17 cảnh báo luật React Hooks) |
 | Backend Java | ⚠️ Chưa biên dịch thử được trên máy kiểm tra: không có Maven và repo thiếu thư mục `.mvn/` nên `mvnw.cmd` không chạy. Thi chạy bằng IntelliJ (có cấu hình chạy sẵn). |
 | Test tự động | ❌ Chưa có |
 | Chạy trên thiết bị thật | ❓ Chưa có xác nhận |
@@ -101,7 +101,7 @@ Phần backend (bước 1.2–1.4 và một phần 2.1 trong kế hoạch tổng
 3. **README.md đã cũ** — vẫn mô tả backend Node/Express và `frontend/user`, `frontend/admin`; cần viết lại cách chạy FE + BE + MariaDB và tài khoản demo.
 4. ~~**Bảo mật**: khoá ký JWT viết cứng, backend chấp nhận `mock-token-N`~~ — **đã sửa 26/11**: `JWT_SECRET` lấy từ biến môi trường, chặn `mock-token`, chế độ `APP_ENV=production` (bắt buộc có DB, không lặng lẽ lưu vào RAM); app không còn chấm điểm cục bộ khi nộp bài lỗi mạng. Chi tiết: `docs/ke-hoach-hoan-thien-va-deploy.md`.
 5. **Admin chỉ xem được**, chưa thêm/sửa/xoá câu hỏi và đề.
-6. **Lint còn 9 lỗi** (React Hooks) — nên sửa để code sạch khi giải thích.
+6. ~~**Lint còn 9 lỗi** (React Hooks)~~ — **đã sửa 30/11**: 0 lỗi, 0 cảnh báo.
 7. Backend thiếu `.mvn/wrapper` nên `mvnw.cmd` không chạy ngoài IntelliJ; repo đang commit `backend/.idea/` (cấu hình IDE cá nhân).
 8. 4 file kế hoạch trong `docs/` (`ke-hoach-*.md/.docx`) **chưa được commit**.
 9. Chưa có test tự động; chưa có ảnh/video chạy trên thiết bị thật.
@@ -115,5 +115,5 @@ Phần backend (bước 1.2–1.4 và một phần 2.1 trong kế hoạch tổng
 | 3 | Test trên điện thoại thật + chụp ảnh/quay video minh chứng (dọc, ngang, tablet) | Cả hai |
 | 4 | Viết lại README (cách chạy, tài khoản demo, link APK/web, ảnh chụp) | Cả hai |
 | 5 | Admin CRUD câu hỏi/đề (nếu còn thời gian) | Khánh |
-| 6 | Sửa 9 lỗi lint, commit tài liệu kế hoạch (JWT secret đã chuyển sang biến môi trường 26/11) | Cả hai |
+| 6 | ~~Sửa 9 lỗi lint, chuyển JWT secret sang biến môi trường~~ ✅ Đã xong (26/11 và 30/11) | — |
 | 7 | Chuẩn bị phần giải thích code: mỗi người phần mình (đề yêu cầu) | Cả hai |

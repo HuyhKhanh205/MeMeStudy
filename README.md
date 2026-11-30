@@ -1,90 +1,256 @@
 # MeMeStudy
 
-Ứng dụng học tập theo phong cách Duolingo: học theo lộ trình bài học ngắn, làm bài tập trắc nghiệm, nhận XP và **thêm tệp/tài liệu của riêng mình để ôn tập** (tự động tạo flashcard).
+Ứng dụng luyện thi tiếng Anh cho học sinh tiểu học theo phong cách trò chơi: học sinh làm bài theo từng **vòng thi**, xem kết quả kèm giải thích và hỏi **Cú AI** vì sao mình sai. Giáo viên **tải đề PDF/Word lên**, AI tách thành câu hỏi trắc nghiệm để giao cho học sinh.
 
-## Cấu trúc repository
+Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu Kim Thi**.
 
-```
-MeMeStudy/
-├── frontend/
-│   ├── user/                # React Native (Expo) + TypeScript — app người dùng
-│   │   └── src/
-│   │       ├── components/
-│   │       ├── screens/
-│   │       ├── navigation/
-│   │       ├── services/    # Gọi Backend API
-│   │       ├── hooks/
-│   │       ├── types/
-│   │       └── utils/
-│   └── admin/               # React (Vite) + TypeScript — trang quản trị
-│       └── src/
-│           ├── components/
-│           ├── pages/
-│           ├── layouts/
-│           ├── services/    # Gọi Backend API
-│           └── types/
-├── backend/                 # Node.js + Express + TypeScript
-│   └── src/
-│       ├── config/
-│       ├── models/
-│       ├── routes/
-│       ├── controllers/
-│       ├── services/
-│       ├── middleware/
-│       ├── validators/
-│       ├── app.ts
-│       └── server.ts
-├── docs/                    # Tài liệu, sơ đồ, API
-└── README.md
-```
+> **Link chạy thử:** sẽ cập nhật sau khi deploy (xem [kế hoạch deploy](docs/ke-hoach-hoan-thien-va-deploy.md)).
+> - APK Android: _(link EAS Build)_
+> - Bản web: _(link EAS Hosting)_
+> - Backend: _(https://…/api/health)_
 
-## Yêu cầu
+## Chức năng
 
-- Node.js 22+
-- Ứng dụng Expo Go trên điện thoại (hoặc Android Emulator / iOS Simulator)
+**Học sinh**
+- Đăng ký, đăng nhập. Phiên đăng nhập được lưu lại (SecureStore trên điện thoại, localStorage trên web).
+- Trang chủ hiển thị:
+  - đợt thi hiện tại;
+  - 3 vòng thi với trạng thái đã xong / đang thi / khoá;
+  - đề giáo viên giao;
+  - tiến độ học tập.
+- Mỗi vòng thi có 3 bài, mỗi bài 10 câu. Làm xong các bài thì mở khoá vòng tiếp theo.
+- Màn làm bài:
+  - đồng hồ đếm ngược, hết giờ tự nộp;
+  - câu hỏi nghe và câu hỏi hình;
+  - hỏi lại khi bấm thoát giữa chừng;
+  - nộp lỗi mạng thì giữ nguyên đáp án để nộp lại.
+- Màn kết quả:
+  - điểm (thang 100), số sao, thời gian làm;
+  - đáp án và giải thích từng câu;
+  - nút **"Hỏi Cú AI vì sao sai?"**.
+- Lịch sử bài làm.
+- Hồ sơ cá nhân: sửa thông tin, đổi mật khẩu.
 
-## Chạy dự án
+**Giáo viên / Quản trị**
+- Dashboard thống kê, danh sách câu hỏi, danh sách đề và vòng thi.
+- **Tải đề lên bằng AI**:
+  1. Chọn file PDF, Word (`.docx`), ảnh chụp đề hoặc `.txt`.
+  2. Gemini đọc đề và tách thành câu hỏi trắc nghiệm.
+  3. Giáo viên xem lại: sửa nội dung, đổi đáp án đúng, xoá câu.
+  4. Tạo bài kiểm tra; bài hiện ngay ở mục "Đề kiểm tra giáo viên giao" của học sinh.
+- Xoá đề đã tải lên.
 
-Mỗi phần là một project npm độc lập. Mở 3 terminal:
-
-```bash
-# 1. Backend — http://localhost:4000/api
-cd backend
-cp .env.example .env
-npm install
-npm run dev
-
-# 2. Admin — http://localhost:5173
-cd frontend/admin
-cp .env.example .env
-npm install
-npm run dev
-
-# 3. App người dùng (Expo)
-cd frontend/user
-cp .env.example .env
-npm install
-npm start
-```
-
-> Khi chạy app trên điện thoại thật, đổi `EXPO_PUBLIC_API_URL` trong `frontend/user/.env` thành IP LAN của máy tính, ví dụ `http://192.168.1.10:4000/api`.
+**Khác**
+- Giao diện kiểu trò chơi (Figma "Style A"), có animation: mascot, chuyển câu, confetti, sao, điểm đếm tăng.
+- Responsive: xoay ngang, tablet, web.
+- Chế độ **mock**: chạy app không cần backend, dùng để demo.
 
 ## Công nghệ
 
 | Phần | Công nghệ |
 | --- | --- |
-| App người dùng | Expo SDK 57, React Native 0.86, Tamagui v3, React Navigation 7, TypeScript |
-| Admin | React 19, Vite, React Router, TypeScript |
-| Backend | Node.js, Express 5, Zod, TypeScript |
+| App (`frontend/`) | Expo SDK 57, React Native 0.86, TypeScript, React Navigation 7, **Tamagui** v3, **Redux Toolkit + RTK Query**, **Axios**, **Reanimated 4**, expo-secure-store, expo-document-picker |
+| Backend (`backend/`) | Java 17, Apache Tomcat 10.1 (nhúng), Jersey (JAX-RS), JWT (jjwt), BCrypt, JDBC |
+| Database (`database/`) | MariaDB (9 bảng, script tạo sẵn kèm dữ liệu mẫu) |
+| AI | Google Gemini (`google-genai`) hoặc Claude (`anthropic-java`). API key chỉ nằm ở backend |
+| Build / deploy | EAS Build (APK), EAS Hosting (web), Docker (backend) |
 
-## Tamagui
+## Cấu trúc thư mục
 
-Dự án `frontend/` tích hợp **Tamagui v3 (`tamagui@3.3.1`, `@tamagui/config@3.3.1`)** cho hệ thống giao diện và các component dùng chung (`Button`, `Card`, `TextField`, `Screen`, `LoadingView`, `ErrorView`):
+```
+MeMeStudy/
+├── frontend/                 # App Expo (Android, iOS, web)
+│   ├── src/
+│   │   ├── screens/          # auth/ (Đăng nhập, Đăng ký) · user/ (Học sinh) · admin/ (Giáo viên)
+│   │   ├── components/       # Component dùng chung, game/ (giao diện Style A), motion.tsx (animation)
+│   │   ├── navigation/       # RootNavigator chọn AuthStack / UserTabs / AdminStack theo vai trò
+│   │   ├── services/         # Gọi API bằng axios (http.ts); mock/ = dữ liệu giả
+│   │   ├── store/            # Redux Toolkit + RTK Query (api.ts)
+│   │   ├── hooks/ types/ theme/ utils/
+│   ├── eas.json              # Cấu hình build APK (EAS)
+│   └── .env.example
+├── backend/                  # API Java
+│   ├── src/main/java/com/memestudy/backend/
+│   │   ├── TomcatServer.java # Điểm chạy (main)
+│   │   ├── resource/         # Các endpoint /api/...
+│   │   ├── ai/               # AI giải thích câu sai, AI đọc đề
+│   │   ├── db/ store/        # Kết nối MariaDB, truy vấn dữ liệu
+│   │   ├── security/ filter/ config/
+│   ├── ai.local.properties.example
+│   └── db.local.properties.example
+├── database/memestudy_mariadb.sql   # Tạo bảng + dữ liệu mẫu
+├── docs/                     # Báo cáo, kế hoạch, tài liệu AI
+└── Dockerfile                # Đóng gói backend để deploy
+```
 
-- **Đồng bộ Token dùng chung từ `src/theme`**:
-  - File cấu hình [`frontend/tamagui.config.ts`](frontend/tamagui.config.ts) import trực tiếp các token `colors`, `gameColors`, `spacing`, `radius`, `typography`, `gameFonts` từ [`frontend/src/theme`](frontend/src/theme/index.ts) (không sao chép giá trị cứng thành bản thứ hai).
-  - Nhờ đó, cả component Tamagui (`YStack`, `XStack`, `Text`, ...) và các phần dùng `StyleSheet` đều sử dụng chung một bộ màu, khoảng cách, bo góc và cỡ chữ duy nhất, đồng thời hỗ trợ gợi ý kiểu TypeScript thông qua `TamaguiCustomConfig`.
-- **Lý do giữ `StyleSheet` cho `components/game/*`**:
-  - Các thành phần trong `frontend/src/components/game/*` (`GameButton`, `GameBoard`, `AnswerButton`, `WoodLabel`, `OceanBackground`, `StepProgress`, `SpeechBubble`, ...) được giữ nguyên `StyleSheet` kết hợp `LinearGradient` và `boxShadow` đa lớp vì cần **vẽ chính xác từng chi tiết theo thiết kế Figma** (viền 3D dày, bóng đổ cứng nhiều tầng, hình khối hoạt hình đặc trưng của Style A).
+## Chạy nhanh (chế độ mock, không cần backend)
 
-Xem thêm trong thư mục [`docs/`](docs/): [kiến trúc](docs/architecture.md) và [API](docs/api.md).
+Cần **Node.js 22+**, và app **Expo Go** trên điện thoại nếu muốn chạy trên máy thật.
+
+```powershell
+cd frontend
+Copy-Item .env.example .env      # mặc định EXPO_PUBLIC_USE_MOCK=true
+npm install
+npx expo start                   # quét QR bằng Expo Go, hoặc bấm w để mở bản web
+```
+
+## Chạy đầy đủ (MariaDB + backend + app)
+
+Cần: **Node.js 22+**, **Java 17+**, **MariaDB 10.6+** (nhóm dùng 12.2), và **IntelliJ IDEA** hoặc **Maven 3.9**.
+
+### 1. Database
+
+Cài MariaDB và để dịch vụ chạy ở cổng `3306`. Không cần tạo bảng thủ công: khi khởi động, backend tự tạo database `memestudy` và nạp `database/memestudy_mariadb.sql` nếu database còn trống. Muốn tự nạp thì chạy:
+
+```powershell
+mysql -u root -p < database/memestudy_mariadb.sql
+```
+
+Nếu tài khoản `root` của MariaDB có mật khẩu, tạo file cấu hình riêng (đã nằm trong `.gitignore`) rồi điền `db.password`:
+
+```powershell
+Copy-Item backend/db.local.properties.example backend/db.local.properties
+```
+
+### 2. Backend
+
+**Cách 1 – IntelliJ IDEA:** mở thư mục `backend/`, chạy `TomcatServer.java` (nút ▶).
+
+**Cách 2 – Maven** (thư mục `backend/`):
+
+```powershell
+mvn compile exec:java
+```
+
+**Cách 3 – Docker** (thư mục gốc repo; cần tự đặt các biến ở mục [Biến môi trường](#biến-môi-trường)):
+
+```powershell
+docker build -t memestudy-api .
+```
+
+Backend chạy ở `http://localhost:8080/api`. Kiểm tra bằng `http://localhost:8080/api/health`: nếu có `"database": "connected"` là đã nối được MariaDB, còn `"in-memory"` nghĩa là chưa nối được và dữ liệu chỉ lưu tạm.
+
+- **Cổng 8080 đã bị chương trình khác dùng?** Chạy backend ở cổng khác bằng biến `PORT`, ví dụ `$env:PORT="8090"` trong PowerShell, rồi sửa `EXPO_PUBLIC_API_URL` của app tương ứng.
+- **Bật AI** (giải thích câu sai, đọc đề): tạo `backend/ai.local.properties` rồi điền `GOOGLE_API_KEY`. Key lấy miễn phí ở Google AI Studio. Không có key thì app vẫn chạy, chỉ hiện lời giải có sẵn.
+
+  ```powershell
+  Copy-Item backend/ai.local.properties.example backend/ai.local.properties
+  ```
+
+### 3. App
+
+Trong `frontend/.env`, đặt:
+
+```
+EXPO_PUBLIC_API_URL=http://localhost:8080/api
+EXPO_PUBLIC_USE_MOCK=false
+```
+
+```powershell
+cd frontend
+npm install
+npx expo start --clear
+```
+
+**Chạy trên điện thoại thật:**
+- Điện thoại và máy tính phải dùng chung Wi-Fi.
+- Đổi `localhost` thành IP LAN của máy tính, ví dụ `http://192.168.1.10:8080/api`. Xem IP bằng lệnh `ipconfig`.
+- Sau khi đổi `.env`, khởi động lại kèm `--clear` để Expo đọc giá trị mới.
+
+## Tài khoản demo
+
+Mật khẩu cả 3 tài khoản là `123456`. Backend tự đặt lại mật khẩu này mỗi lần khởi động, nên **không dùng các tài khoản này cho dữ liệu thật**.
+
+| Vai trò | Tên đăng nhập | Vào màn |
+| --- | --- | --- |
+| Học sinh | `user` | Trang chủ, Vòng thi, Lịch sử, Cá nhân |
+| Giáo viên | `teacher` | Quản trị, Tải đề lên (AI) |
+| Quản trị | `admin` | Quản trị |
+
+## Biến môi trường
+
+**Backend.** Đọc theo thứ tự ưu tiên: biến môi trường → `backend/*.local.properties` → `backend/src/main/resources/db.properties`.
+
+| Biến | Bắt buộc | Ý nghĩa |
+| --- | --- | --- |
+| `PORT` | | Cổng HTTP, mặc định `8080` |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | Khi deploy | Kết nối MariaDB, ví dụ `jdbc:mariadb://host:3306/memestudy?useUnicode=true&characterEncoding=UTF-8` |
+| `APP_ENV` | Khi deploy | Đặt `production` để bật chế độ server (Docker image đặt sẵn):<br>• bắt buộc có `JWT_SECRET` và database;<br>• database lỗi thì trả 503 thay vì lưu tạm trong RAM;<br>• chặn token giả `mock-token-N`. |
+| `JWT_SECRET` | Khi deploy | Khoá ký JWT, dài ít nhất 32 byte. Chạy ở máy mà không đặt thì dùng khoá mặc định, **chỉ để thử ở máy** |
+| `GOOGLE_API_KEY` / `ANTHROPIC_API_KEY` | | Bật AI bằng Gemini hoặc Claude |
+| `GEMINI_MODEL`, `ANTHROPIC_MODEL`, `AI_PROVIDER` | | Tuỳ chọn model / nhà cung cấp AI |
+| `CORS_ORIGINS` | | Các domain bản web được gọi API, cách nhau bằng dấu phẩy. Không đặt thì cho phép mọi domain |
+| `DB_INIT_SCRIPT` | | Đường dẫn script SQL để tự tạo bảng (Docker image đặt sẵn) |
+| `ALLOW_MOCK_TOKEN` | | `true` = chấp nhận `mock-token-N`, chỉ dùng khi thử ở máy |
+
+**App** (`frontend/.env`, hoặc `env` trong `frontend/eas.json` khi build). Giá trị `EXPO_PUBLIC_*` được nhúng vào app, nên **không đặt bí mật ở đây**.
+
+| Biến | Ý nghĩa |
+| --- | --- |
+| `EXPO_PUBLIC_API_URL` | Địa chỉ backend, kết thúc bằng `/api` |
+| `EXPO_PUBLIC_USE_MOCK` | `true` = dùng dữ liệu giả, không gọi backend |
+
+## API
+
+Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng ký, cần header `Authorization: Bearer <token>`.
+
+| Method | Endpoint | Mô tả |
+| --- | --- | --- |
+| GET | `/health` | Trạng thái server và database |
+| POST | `/auth/login`, `/auth/register` | Đăng nhập / đăng ký → `{ token, user }` |
+| GET | `/auth/me` | Người dùng hiện tại |
+| GET / PUT | `/auth/profile` | Xem / sửa hồ sơ |
+| PUT | `/auth/password` | Đổi mật khẩu |
+| GET | `/rounds`, `/rounds/{id}` | Danh sách / chi tiết vòng thi |
+| POST | `/rounds/{roundId}/attempts?examId=` | Bắt đầu làm bài (không trả đáp án đúng) |
+| POST | `/attempts/{id}/submit` | Nộp bài, chấm điểm |
+| GET | `/attempts` | Lịch sử bài làm |
+| GET | `/attempts/{id}/review` | Xem lại đáp án |
+| GET | `/user-data` | Dữ liệu tổng hợp cho các màn học sinh |
+| GET | `/questions` | Danh sách câu hỏi (giáo viên) |
+| GET | `/ai/status` | AI đã bật chưa |
+| POST | `/ai/explain` | Cú AI giải thích câu sai |
+| GET / POST | `/exams` | Danh sách đề / tạo đề (giáo viên) |
+| POST | `/exams/import` | Gửi file đề (base64), AI tách câu hỏi, trả bản nháp |
+| DELETE | `/exams/{id}` | Xoá đề giáo viên đã tải lên |
+
+## Build & deploy
+
+Chi tiết từng bước: [docs/ke-hoach-hoan-thien-va-deploy.md](docs/ke-hoach-hoan-thien-va-deploy.md). Tóm tắt:
+
+- **Backend:** build từ `Dockerfile` ở gốc repo trên dịch vụ có HTTPS (Railway / Render), dùng MariaDB và đặt các biến ở mục [Biến môi trường](#biến-môi-trường).
+- **APK Android:**
+  1. Sửa `EXPO_PUBLIC_API_URL` trong `frontend/eas.json` thành địa chỉ backend.
+  2. Đăng nhập: `npx eas-cli@latest login`.
+  3. Build: `npx eas-cli@latest build -p android --profile preview`.
+  4. EAS trả về link và mã QR để tải APK.
+
+  Profile `demo-mock` build ra APK chạy dữ liệu giả, dùng làm bản dự phòng.
+- **Bản web:** chạy `npx expo export --platform web --clear` rồi `npx eas-cli@latest deploy --prod`.
+
+## Hạn chế đã biết
+
+- **Đáp án đúng có trong dữ liệu gửi về app** (`GET /user-data`). App tự tính phần xem lại bài trên máy, nên học sinh rành kỹ thuật có thể xem đáp án qua công cụ mạng của trình duyệt. Điểm vẫn do backend chấm. Hướng sửa: bỏ đáp án khỏi `/user-data`, màn kết quả lấy từ `/attempts/{id}/review`.
+- **Admin chưa thêm / sửa / xoá được câu hỏi và vòng thi gốc.** Hiện chỉ tạo đề qua chức năng tải đề bằng AI.
+- **Tài khoản demo dùng mật khẩu công khai** `123456`.
+
+## Kiểm tra code
+
+```powershell
+cd frontend
+npx tsc --noEmit
+npx expo lint
+npx expo-doctor
+```
+
+## Tài liệu
+
+- [Báo cáo tiến độ](docs/bao-cao-tien-do.md)
+- [Kế hoạch tổng thể](docs/ke-hoach-tong-the.md) · [Kế hoạch frontend](docs/ke-hoach-fe.md)
+- [AI basic: Cú AI giải thích câu sai, AI đọc đề](docs/ai-basic.md)
+- [Rà soát lỗi và kế hoạch deploy](docs/ke-hoach-hoan-thien-va-deploy.md)
+- [Database](database/README.md)
+
+## Nguồn đồ hoạ
+
+Microsoft Fluent Emoji 3D (MIT), Ionicons (MIT), Google Fonts Baloo 2 / Nunito (OFL). Chi tiết trong [frontend/CREDITS.md](frontend/CREDITS.md).

@@ -1,7 +1,7 @@
 # Rà soát chức năng chưa hoàn thiện & kế hoạch deploy — MeMeStudy
 
 > Ngày rà soát: 26/11/2026 · Nhánh `Khanh-AI-Gemini-TaiDe` (commit `b41e312`) · Người rà: Khánh (có AI hỗ trợ)
-> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2).
+> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2). **Đã có `Dockerfile` + `eas.json`** (mục 3.3, chạy thử ở mục 3.7). **Cập nhật 30/11: đã sửa nốt L6, L7 và dọn dẹp mục 2.4** (kết quả ở mục 2.5); **sửa thêm lỗ hổng phân quyền** (mục 2.6).
 > Đi kèm: [bao-cao-tien-do.md](bao-cao-tien-do.md) · [ke-hoach-tong-the.md](ke-hoach-tong-the.md) · [ai-basic.md](ai-basic.md)
 
 ## 1. Tóm tắt
@@ -10,7 +10,7 @@
 - **Các lỗi cần sửa trước khi deploy (L1–L5) đã sửa xong ngày 26/11**, gồm:
   - Bài làm có thể "nộp thành công" mà không được lưu.
   - Ai cũng giả được tài khoản giáo viên bằng `mock-token-N`.
-- **Chức năng còn dở**: Admin chưa thêm/sửa/xoá câu hỏi và vòng thi, chỉ có tải đề bằng Gemini; README đã cũ; lint còn 9 lỗi.
+- **Chức năng còn dở**: Admin chưa thêm/sửa/xoá câu hỏi và vòng thi, chỉ có tải đề bằng Gemini; README đã cũ. (Lint đã sạch từ 30/11.)
 - **Hướng deploy đề xuất**:
   - Backend Java (Docker) + MariaDB/MySQL trên một dịch vụ cloud có HTTPS.
   - App Android: APK qua **EAS Build**, có link tải.
@@ -30,8 +30,8 @@ Mức độ: 🔴 phải làm trước khi deploy/nộp · 🟠 nên làm · �
 | L3 ✅ | **Khoá ký JWT viết cứng** trong mã nguồn đã đưa lên GitHub, nên ai cũng tự ký được token hợp lệ. | 🔴 | `JwtUtil.SECRET` | Đọc từ biến môi trường `JWT_SECRET` (≥ 32 byte). Thiếu thì dùng khoá cũ **chỉ khi chạy ở máy** và in cảnh báo. Ở `APP_ENV=production`, thiếu hoặc quá ngắn thì backend không khởi động. |
 | L4 ✅ | **Mất DB thì âm thầm chuyển sang lưu trong RAM.** Trên server, sai cấu hình DB sẽ khiến dữ liệu mất mỗi lần khởi động lại mà không ai biết. | 🟠 | `DatabaseManager` (log "tự chuyển sang lưu dữ liệu trong bộ nhớ") | Biến `APP_ENV=production` trên server: không kết nối được DB thì dừng hẳn. Mất DB giữa chừng thì API trả 503 (`DatabaseRequiredFilter`) và tự kết nối lại sau ≤ 10 giây. `/api/health` trả trạng thái DB. |
 | L5 ✅ | Đường dẫn script SQL có ổ đĩa cứng của máy Thi (`E:/HK7/...`); trên server không tìm thấy file nên không tự tạo bảng. | 🟠 | `DatabaseManager.java:122-125` | Thêm biến `DB_INIT_SCRIPT`, bỏ đường dẫn tuyệt đối. Docker image copy `database/memestudy_mariadb.sql` vào đúng chỗ. **Thêm:** script có `CREATE DATABASE memestudy` / `USE memestudy`, nay được bỏ qua để luôn nạp vào đúng database trong `DB_URL`; kiểm tra bảng theo database hiện tại chứ không cố định tên `memestudy`. |
-| L6 | CORS mở `*` kèm `Allow-Credentials: true`. Trình duyệt không chấp nhận cặp này; hiện không lỗi vì app dùng header Bearer chứ không dùng cookie. | 🟢 | `filter/CorsFilter.java` | Bỏ `Allow-Credentials`, hoặc lấy danh sách origin từ `CORS_ORIGINS` (domain bản web). |
-| L7 | Lint: 9 lỗi + 17 cảnh báo (luật React Hooks). | 🟠 | `npx expo lint` | Sửa từng lỗi; khi thuyết trình code sẽ đỡ bị hỏi. |
+| L6 ✅ | CORS mở `*` kèm `Allow-Credentials: true`. Trình duyệt không chấp nhận cặp này; hiện không lỗi vì app dùng header Bearer chứ không dùng cookie. | 🟢 | `filter/CorsFilter.java` | Đã bỏ `Allow-Credentials`. Đặt `CORS_ORIGINS` thì chỉ các origin trong danh sách mới gọi được API từ trình duyệt; không đặt thì vẫn `*`. |
+| L7 ✅ | Lint: 9 lỗi + 17 cảnh báo (luật React Hooks). | 🟠 | `npx expo lint` | Đã sửa hết: **0 lỗi, 0 cảnh báo** (mục 2.5). |
 
 ### 2.2. Đã sửa L1–L5 (26/11/2026) — file thay đổi & kết quả kiểm tra
 
@@ -58,10 +58,10 @@ Kết quả kiểm tra (backend + MariaDB thật trên máy Khánh, app web ở 
   - Nộp lần nữa → máy chủ trả 409 → "Bài đã được nộp", về Trang chủ, điểm hiển thị đúng.
   - Nộp bình thường vẫn ra màn Kết quả.
   - Bài làm thử đã xoá khỏi DB sau khi test.
-- `npx tsc --noEmit` sạch; lint giữ nguyên 9 lỗi / 17 cảnh báo cũ, không có lỗi mới.
+- `npx tsc --noEmit` sạch; lint giữ nguyên 9 lỗi / 17 cảnh báo cũ, không có lỗi mới (đã sửa hết ngày 30/11, xem mục 2.5).
 
 Còn lưu ý:
-- Yêu cầu **đầu tiên** ngay sau khi DB rớt có thể vẫn trả dữ liệu từ RAM. Từ yêu cầu thứ hai, mọi API đều trả 503.
+- ~~Yêu cầu **đầu tiên** ngay sau khi DB rớt có thể vẫn trả dữ liệu từ RAM~~ — **đã sửa 30/11**: ở production, mọi truy vấn lỗi đều trả 503 ngay.
 - `ensureDefaultPasswords` đặt lại mật khẩu `123456` cho 3 tài khoản demo mỗi lần khởi động. Khi deploy, đó là tài khoản demo công khai: không lưu dữ liệu thật vào đó.
 - Script SQL và câu `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` là cú pháp **MariaDB**, nên khi deploy nên chọn **MariaDB** chứ không phải MySQL.
 
@@ -77,11 +77,61 @@ Còn lưu ý:
 
 ### 2.4. Dọn dẹp (🟢)
 
-- Thư mục `docs/` (bao gồm file này) **chưa được commit**: lần trước mới làm commit 1–4, còn bước 5 (`git add docs`) chưa chạy.
-- `backend/.idea/workspace.xml` đang được Git theo dõi. Đây là cấu hình IDE riêng từng máy: nên `git rm --cached` và thêm vào `.gitignore` (bàn với Thi trước).
-- `pom.xml` còn `hibernate-core`, `hibernate-validator`, `h2` nhưng code không dùng. Bỏ đi để image nhẹ và build nhanh hơn (kiểm tra lại bằng build).
-- `backend/tomcat.8080`, `tomcat.8090`: thư mục tạm của Tomcat, nên thêm `tomcat.*/` vào `.gitignore`.
+- ~~Thư mục `docs/` chưa được commit~~ ✅ đã commit (26/11).
+- `backend/.idea/workspace.xml` (cấu hình IDE riêng từng máy): ✅ đã thêm vào `backend/.gitignore` (30/11). Vì file đang được Git theo dõi nên còn phải chạy `git rm --cached backend/.idea/workspace.xml` một lần (file trên máy vẫn giữ nguyên). **Báo Thi trước.**
+- ✅ Bỏ `hibernate-core`, `hibernate-validator`, `expressly`, `h2` khỏi `pom.xml` (code không dùng) (30/11).
+- ✅ Thêm `tomcat.*/` vào `backend/.gitignore` (30/11).
 - Chưa có test tự động. Tối thiểu nên có một script smoke test API, xem mục 3.6.
+
+### 2.5. Đã sửa L6, L7 + dọn dẹp (30/11/2026)
+
+| Việc | File |
+| --- | --- |
+| L7: hết 9 lỗi lint (luật React Hooks / React Compiler):<br>• đọc/ghi `ref` trong lúc render → dùng `state` hoặc `useEffect`;<br>• gọi `setState` trong `useEffect` → chuyển vào sự kiện bấm;<br>• dùng `handleAutoSubmit` trước khi khai báo;<br>• gọi `Date.now()` khi render;<br>• gán `sharedValue.value` trong hook → dùng `.set()`.<br>Hết luôn 17 cảnh báo (import thừa, `exam` tạo lại mỗi lần render → `useMemo`, …). | `ExamScreen.tsx`, `components/motion.tsx`, `hooks/useCountdown.ts`, `App.tsx`, `HistoryScreen.tsx`, `ResultScreen.tsx`, `RoundListScreen.tsx`, `services/http.ts`, `services/mock/*.ts` |
+| L6: CORS theo `CORS_ORIGINS`, bỏ `Allow-Credentials`, thêm `Vary: Origin` và `Max-Age` | `backend/.../filter/CorsFilter.java` |
+| L4 (bổ sung): ở production, mọi truy vấn DB lỗi trong `InMemoryStore` trả **503** thay vì dùng dữ liệu RAM (12 chỗ) | `InMemoryStore.java`, `DatabaseManager.failIfProduction` |
+| Dọn thư viện không dùng; `.gitignore` | `backend/pom.xml`, `backend/.gitignore` |
+
+Kết quả kiểm tra:
+
+- **Lint:** 0 lỗi, 0 cảnh báo. `tsc` sạch, `expo-doctor` 21/21, `expo export --platform android` build được.
+- **Backend: 33/33 trường hợp đạt.**
+  - 20 trường hợp của bộ kiểm tra L1–L5.
+  - 6 trường hợp mất DB: nay trả 503 **ngay từ yêu cầu đầu tiên**.
+  - 7 trường hợp CORS: không đặt biến → `*`; đặt biến → chỉ origin trong danh sách được phép, origin lạ bị chặn; preflight OPTIONS đúng; app điện thoại (không gửi `Origin`) vẫn gọi được.
+- **Bộ thư viện giống trong Docker image** (`-DincludeScope=runtime`): còn 86 thư viện (~77 MB, trước là 103), chạy lại 20/20 trường hợp và AI giải thích (Gemini, 7 giây) đều đạt.
+  - **Chưa build lại image** vì lúc kiểm tra Docker Desktop đang tắt. Dockerfile không đổi, nên lần build tới image sẽ nhẹ hơn.
+- **App (web, chế độ mock):**
+  - chuyển câu bằng thanh bước, đếm số câu đã làm;
+  - audio tự dừng khi đổi câu;
+  - bấm "Quay lại" giữa bài hiện "Thoát bài thi?", bấm huỷ thì ở lại;
+  - đồng hồ đếm ngược chạy;
+  - nộp bài → màn Kết quả đếm điểm đúng (10/100 với 1 câu đúng);
+  - console không có lỗi.
+  - **Chưa thử:** hết giờ tự nộp (phải chờ 15 phút).
+
+### 2.6. Lỗ hổng quyền truy cập — tìm thấy và sửa 30/11/2026 (khi viết README)
+
+| Lỗi | Mức | Đã sửa |
+| --- | --- | --- |
+| `GET /questions` **không cần đăng nhập**, trả toàn bộ câu hỏi **kèm đáp án đúng** | 🔴 | Chỉ giáo viên / quản trị: không token → 401, học sinh → 403 (`QuestionResource`) |
+| 7 API **không có token thì coi là học sinh id 1**: `GET /attempts`, `GET /attempts/{id}/review`, `GET`/`PUT /auth/profile`, `PUT /auth/password`, `POST /rounds/{id}/attempts`, `GET /user-data`. Người lạ xem được bài làm và **sửa được hồ sơ** của học sinh này | 🔴 | Đều trả 401 khi thiếu hoặc sai token (`JwtUtil.requireUserId`) |
+| `POST /attempts/{id}/submit` không có token vẫn nộp được bài của người khác | 🔴 | Trả 401; người khác nộp hộ → 403 |
+
+Kết quả kiểm tra:
+
+- **20/20 trường hợp phân quyền đạt:**
+  - không token / token sai chữ ký → 401;
+  - học sinh có token dùng bình thường;
+  - giáo viên nộp hộ bài → 403;
+  - hồ sơ và mật khẩu của học sinh id 1 không bị đổi;
+  - database không đổi.
+- **Các bộ kiểm tra cũ vẫn đạt:** 20 + 6 + 7 trường hợp.
+- **App web với backend thật:**
+  - đăng nhập, Trang chủ, tải lại trang vẫn giữ phiên, xem kết quả, Lịch sử, AI giải thích đều bình thường;
+  - token mock cũ còn trong trình duyệt bị từ chối, app đưa về màn đăng nhập đúng như mong muốn.
+
+**Chưa sửa (hạn chế đã biết):** `GET /user-data` vẫn gửi đáp án đúng cho học sinh, vì app tự tính phần xem lại bài trên máy. Điểm vẫn do backend chấm. Muốn sửa triệt để cần đổi màn Làm bài / Kết quả sang lấy đáp án từ `/attempts/{id}/review` sau khi nộp.
 
 ## 3. Kế hoạch deploy
 
@@ -113,9 +163,10 @@ Trình duyệt (web) ┘                       │
 | Việc | File |
 | --- | --- |
 | ~~Sửa L1–L5 ở mục 2.1~~ ✅ Đã xong 26/11 | xem mục 2.2 |
-| Thêm `Dockerfile` (multi-stage). Bước build: `maven:3.9-eclipse-temurin-17` chạy `mvn compile dependency:copy-dependencies -DincludeScope=runtime`. Image chạy: `eclipse-temurin:17-jre` với `java -cp "classes:lib/*" com.memestudy.backend.TomcatServer`. Copy thêm `src/main/webapp` và `database/memestudy_mariadb.sql`. | `Dockerfile` ở gốc repo, kèm `.dockerignore` loại trừ `node_modules`, `target`, `*.local.properties` và `.env` |
-| `app.json`: thêm `android.package` (vd. `com.memestudy.app`) và `ios.bundleIdentifier` | `frontend/app.json` |
-| Tạo `eas.json`. Profile `preview`: `distribution: internal`, `android.buildType: apk`, `env.EXPO_PUBLIC_API_URL = https://<backend>/api`, `EXPO_PUBLIC_USE_MOCK=false`. Profile `production` nếu cần. Profile `demo-mock` (`USE_MOCK=true`) làm bản dự phòng không cần server. | `frontend/eas.json` |
+| ✅ `Dockerfile` (multi-stage): bước build dùng `maven:3.9-eclipse-temurin-17`; image chạy dùng `eclipse-temurin:17-jre`, user không phải root, có sẵn `APP_ENV=production` và `DB_INIT_SCRIPT`. `.dockerignore` loại trừ `frontend/`, `docs/`, `target/`, `.idea/`, `*.local.properties` và `.env`. | `Dockerfile`, `.dockerignore` ở gốc repo |
+| ✅ `app.json`: `android.package` và `ios.bundleIdentifier` = `com.memestudy.app` (đặt một lần, **đừng đổi** sau khi đã phát APK, vì đổi rồi điện thoại sẽ coi là app khác) | `frontend/app.json` |
+| ✅ `eas.json`. Profile `preview`: APK, `distribution: internal`, `autoIncrement` (EAS tự tăng `versionCode` để cài đè bản cũ), `EXPO_PUBLIC_USE_MOCK=false`. Profile `demo-mock` kế thừa `preview` nhưng `USE_MOCK=true` (bản dự phòng không cần server). **`EXPO_PUBLIC_API_URL` đang là địa chỉ giữ chỗ `https://doi-thanh-url-backend.invalid/api`: phải đổi thành URL backend thật trước khi build `preview`.** | `frontend/eas.json` |
+| ✅ Cài `expo-font` (thiếu, `expo-doctor` cảnh báo app có thể crash ngoài Expo Go) và cập nhật `expo` lên `~57.0.34`. `expo-doctor` đạt 21/21. | `frontend/package.json`, `app.json` (plugin `expo-font`) |
 | `expo-updates` để dùng EAS Update (`npx expo install expo-updates`, `eas update:configure`) | `frontend/` |
 
 ### 3.4. Biến môi trường trên server
@@ -125,13 +176,13 @@ Trình duyệt (web) ┘                       │
 | `PORT` | do dịch vụ cấp | `TomcatServer` đã đọc sẵn |
 | `DB_URL` | `jdbc:mariadb://<host>:<port>/memestudy?useUnicode=true&characterEncoding=UTF-8` | `DatabaseManager` đã đọc sẵn |
 | `DB_USER`, `DB_PASSWORD` | lấy từ DB của dịch vụ | **Chỉ** đặt ở dashboard, không ghi vào file trong repo |
-| `APP_ENV` | `production` | **Bắt buộc khi deploy**: đòi `JWT_SECRET`, đòi DB, chặn `mock-token` (L2–L4) |
+| `APP_ENV` | `production` | **Bắt buộc khi deploy**: đòi `JWT_SECRET`, đòi DB, chặn `mock-token` (L2–L4). Docker image **đã đặt sẵn** |
 | `JWT_SECRET` | chuỗi ngẫu nhiên ≥ 32 byte | L3. Tạo bằng `openssl rand -base64 48` hoặc trình tạo mật khẩu |
-| `DB_INIT_SCRIPT` | `/app/database/memestudy_mariadb.sql` | L5 |
+| `DB_INIT_SCRIPT` | `/app/database/memestudy_mariadb.sql` | L5. Docker image **đã đặt sẵn**, không cần khai báo |
 | `ALLOW_MOCK_TOKEN` | **không đặt** | Chỉ dùng ở máy khi cần test bằng `mock-token-N` |
 | `GOOGLE_API_KEY` | key Gemini | Đã hỗ trợ. Nên tạo **key riêng cho server**, đặt giới hạn quota |
 | `GEMINI_MODEL` | `gemini-3.6-flash` | Không bắt buộc |
-| `CORS_ORIGINS` | `https://<tên>.expo.app` | Mới (L6), không bắt buộc |
+| `CORS_ORIGINS` | `https://<tên>.expo.app` (nhiều domain thì cách nhau bằng dấu phẩy) | L6 ✅. Không đặt = cho mọi origin; đặt sau khi có domain bản web (bước 7) |
 
 ### 3.5. Các bước thực hiện
 
@@ -139,12 +190,12 @@ Trình duyệt (web) ┘                       │
 | --- | --- | --- | --- |
 | 0 | Commit `docs/`, merge PR `Khanh-AI-Gemini-TaiDe` vào `main` | GitHub | Khánh |
 | 1 | ~~Sửa L1–L5, test local~~ ✅ Đã xong 26/11; nhờ Thi đọc lại phần `ExamScreen` (Thi viết màn này) | — | Khánh |
-| 2 | Viết `Dockerfile`, build và chạy thử ở máy: `docker build -t memestudy-api .` rồi `docker run -p 8090:8080 --env-file <file env local> memestudy-api` | Docker Desktop đã có trên máy Khánh | Khánh |
-| 3 | Tạo project trên dịch vụ đã chọn: thêm DB, thêm service từ repo GitHub (Dockerfile), đặt biến ở 3.4, bật domain HTTPS | Dashboard dịch vụ | Khánh |
+| 2 | ~~Viết `Dockerfile`, build và chạy thử ở máy~~ ✅ Đã xong 26/11 (mục 3.7). Tự chạy lại: `docker build -t memestudy-api .` rồi `docker run -p 8090:8080 --env-file <file env, KHÔNG commit> memestudy-api` | Docker Desktop | Khánh |
+| 3 | Tạo project trên dịch vụ đã chọn:<br>• thêm **MariaDB** (không dùng MySQL, xem 2.2);<br>• thêm service từ repo GitHub (dịch vụ tự nhận `Dockerfile` ở gốc repo);<br>• đặt các biến ở 3.4: ghép `DB_URL` dạng `jdbc:mariadb://<host nội bộ>:<port>/<tên database>?useUnicode=true&characterEncoding=UTF-8` từ thông tin kết nối mà dịch vụ cung cấp;<br>• health check path: `/api/health`;<br>• bật domain HTTPS. | Dashboard dịch vụ | Khánh |
 | 4 | Kiểm tra server: `GET https://<backend>/api/health`, đăng nhập 2 vai trò, nộp 1 bài, AI giải thích, tải đề (mục 3.6) | Postman CLI / `curl` | Khánh |
-| 5 | EAS: `npx eas-cli@latest login`, `npx eas-cli@latest build:configure`, chỉnh `eas.json`, rồi `npx eas-cli@latest build -p android --profile preview` | `frontend/` | Khánh |
+| 5 | EAS (`eas.json` đã có, **không cần** `build:configure`):<br>① sửa `EXPO_PUBLIC_API_URL` trong `frontend/eas.json` thành `https://<domain backend>/api`;<br>② `npx eas-cli@latest login`;<br>③ `npx eas-cli@latest build -p android --profile preview`. Lần đầu CLI hỏi tạo project (tự ghi `extra.eas.projectId` vào `app.json`, nhớ commit) và tạo keystore Android: chọn để EAS tạo và giữ hộ;<br>④ build xong, EAS cho link + mã QR để tải APK. | `frontend/` | Khánh |
 | 6 | Cài APK lên **điện thoại thật** từ link EAS, chạy hết luồng, chụp ảnh/quay video (đáp ứng luôn yêu cầu C2) | — | Cả hai |
-| 7 | Bản web: `npx expo export --platform web` rồi `npx eas-cli@latest deploy --prod` (EAS Hosting). Sau đó đặt `CORS_ORIGINS` | `frontend/` | Thi |
+| 7 | Bản web: đặt `EXPO_PUBLIC_API_URL` / `EXPO_PUBLIC_USE_MOCK` giống profile `preview`, chạy `npx expo export --platform web --clear` rồi `npx eas-cli@latest deploy --prod` (EAS Hosting). **Phải có `--clear`**: nếu không, Metro dùng lại cache cũ và giữ URL cũ (đã gặp khi thử 26/11). | `frontend/` | Thi |
 | 8 | `npx expo install expo-updates` → `npx eas-cli@latest update:configure` → build lại APK một lần. Từ đó sửa JS chỉ cần `npx eas-cli@latest update --branch preview -m "..."` | `frontend/` | Khánh |
 | 9 | README: link APK (trang build EAS), link web, link backend `/api/health`, tài khoản demo, ảnh chụp | `README.md` | Cả hai |
 | 10 | Build thêm APK `demo-mock` làm bản dự phòng nếu server sập lúc chấm | `eas build --profile demo-mock` | Khánh |
@@ -161,7 +212,21 @@ Thứ tự gợi ý: bước 0–2 ngày 1; bước 3–5 ngày 2; bước 6–8
 6. Gọi API kèm `Authorization: Bearer mock-token-3` phải trả **401** (kiểm tra L2).
 7. Xoay ngang điện thoại; mở bản web trên máy tính.
 
-### 3.7. Rủi ro khi deploy
+### 3.7. Kết quả chạy thử Dockerfile + eas.json (26/11/2026)
+
+- **`docker build`**: thành công. Image gồm 103 thư viện, chạy bằng user `memestudy` (không phải root), không chứa file `*.local.properties` hay `.env`.
+  - Image khá nặng (~840 MB trên Docker Desktop) vì còn `hibernate`, `h2` không dùng tới. **Đã bỏ ngày 30/11** (mục 2.5): còn 86 thư viện.
+- **Chạy container như trên server**:
+  - Thiết lập: `APP_ENV=production`, database mới tinh và tài khoản DB không có quyền `CREATE DATABASE`, nối tới MariaDB của máy qua `host.docker.internal`.
+  - Thiếu `JWT_SECRET` → container dừng, log ghi rõ lý do.
+  - Đủ biến → `/api/health` báo `connected`; backend tự nạp script SQL, đăng nhập được cả 2 vai trò; `mock-token` bị trả 401; làm và nộp bài lưu vào DB.
+  - AI giải thích gọi Gemini từ trong container thành công (~24 giây; app chờ tối đa 45 giây).
+  - Đã xoá container, file biến môi trường, tài khoản và database thử; database `memestudy` thật không đổi.
+- **`eas.json`**: `eas config` cần đăng nhập Expo nên chưa chạy được. Thay vào đó đã `expo export --platform android` với đúng biến của `preview` và `demo-mock`: cả hai build được, bundle nhúng đúng URL (không còn `localhost:8080`).
+- **Chưa làm** (cần tài khoản của nhóm): build APK thật trên EAS, tạo project trên Railway/Render.
+- Trang gốc `/` của backend trả 404: Tomcat nhúng chỉ đăng ký `/api/*` (có từ trước, không ảnh hưởng app).
+
+### 3.8. Rủi ro khi deploy
 
 | Rủi ro | Cách xử lý |
 | --- | --- |

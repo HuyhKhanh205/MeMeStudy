@@ -1,5 +1,7 @@
 # Kiến trúc MeMeStudy
 
+> ⚠️ **Tài liệu cũ** — mô tả bản thiết kế ban đầu (backend Node/Express, `frontend/user` + `frontend/admin`), **không còn đúng**. Kiến trúc và API hiện tại (Expo + Java/Tomcat + MariaDB) xem [README.md](../README.md).
+
 ```
 ┌──────────────────────┐      ┌──────────────────────┐
 │ frontend/user (Expo) │      │ frontend/admin (Vite)│
