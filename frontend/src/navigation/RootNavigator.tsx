@@ -1,7 +1,7 @@
 import { NavigationContainer } from '@react-navigation/native';
 import LoadingView from '../components/LoadingView';
 import { useAuth } from '../hooks/useAuth';
-import AdminStack from './AdminStack';
+import TeacherNavigator from './TeacherNavigator';
 import AuthStack from './AuthStack';
 import UserTabs from './UserTabs';
 
@@ -16,7 +16,7 @@ export default function RootNavigator() {
       {status !== 'authenticated' || !user ? (
         <AuthStack />
       ) : user.role === 'ADMIN' || user.role === 'TEACHER' ? (
-        <AdminStack />
+        <TeacherNavigator />
       ) : (
         <UserTabs />
       )}

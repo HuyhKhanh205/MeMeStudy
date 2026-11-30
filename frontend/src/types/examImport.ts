@@ -72,4 +72,7 @@ export interface ExamSummary {
   durationMinutes: number;
   deadline?: string | null;
   source: 'ROUND' | 'TEACHER';
+  /** Số bài nộp chính thức của học sinh và điểm trung bình (null = chưa ai nộp). */
+  submissionCount?: number;
+  averageScore?: number | null;
 }

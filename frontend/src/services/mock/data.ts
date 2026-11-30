@@ -1025,6 +1025,11 @@ export function getRuntimeAttempts(): ExamAttempt[] {
   return runtimeAttempts.filter((a) => (a.userId ?? 1) === activeUserId);
 }
 
+/** Mọi bài làm của mọi học sinh (giao diện giáo viên ở chế độ mock). */
+export function getAllRuntimeAttempts(): ExamAttempt[] {
+  return [...runtimeAttempts];
+}
+
 export function saveRuntimeAttempt(newAttempt: ExamAttempt) {
   const attemptWithUser: ExamAttempt = {
     ...newAttempt,

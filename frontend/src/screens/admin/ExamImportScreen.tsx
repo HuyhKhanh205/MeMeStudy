@@ -10,7 +10,7 @@ import DraftQuestionCard from '../../components/exam/DraftQuestionCard';
 import { Animated, Float, listEntering } from '../../components/motion';
 import Screen from '../../components/Screen';
 import TextField from '../../components/TextField';
-import type { AdminStackParamList } from '../../navigation/types';
+import type { TeacherStackParamList } from '../../navigation/types';
 import {
   queryErrorMessage,
   useCreateExamMutation,
@@ -23,7 +23,7 @@ import { confirm, showAlert } from '../../utils/confirm';
 import { readPickedFileBase64 } from '../../utils/fileBase64';
 import { formatBytes } from '../../utils/media';
 
-type Props = NativeStackScreenProps<AdminStackParamList, 'ExamImport'>;
+type Props = NativeStackScreenProps<TeacherStackParamList, 'ExamImport'>;
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const ACCEPTED_TYPES = [
@@ -212,7 +212,8 @@ export default function ExamImportScreen({ navigation }: Props) {
         `"${created.title}" (${created.questionCount} câu, ${created.durationMinutes} phút, hạn ${created.deadline}) đã được giao. Học sinh thấy đề ở mục "Đề kiểm tra giáo viên giao" trên trang chủ.`,
       );
       resetAll();
-      navigation.replace('ExamList'); // Back từ danh sách về thẳng Dashboard
+      // Mở luôn chi tiết đề vừa tạo (Back từ đó về thẳng các tab)
+      navigation.replace('ExamDetail', { examId: created.examId, title: created.title });
     }
   };
 

@@ -21,9 +21,17 @@ export type UserStackParamList = {
   Result: { result: AttemptResult; durationSeconds?: number };
 };
 
-export type AdminStackParamList = {
-  Dashboard: undefined;
-  QuestionList: undefined;
-  ExamList: undefined;
+/** Giao diện giáo viên / quản trị: 4 tab dưới. */
+export type TeacherTabParamList = {
+  Overview: undefined;
+  Exams: undefined;
+  Questions: undefined;
+  Account: undefined;
+};
+
+/** Stack của giáo viên: các tab + màn soạn đề, chi tiết đề mở đè lên tab. */
+export type TeacherStackParamList = {
+  Tabs: NavigatorScreenParams<TeacherTabParamList>;
   ExamImport: undefined;
+  ExamDetail: { examId: number; title?: string };
 };

@@ -5,6 +5,7 @@ import { examService } from '../services/examService';
 import { toApiError } from '../services/http';
 import { questionService } from '../services/questionService';
 import { roundService } from '../services/roundService';
+import { teacherService } from '../services/teacherService';
 import type {
   AiExplainRequest,
   AiExplainResult,
@@ -12,6 +13,7 @@ import type {
   AttemptResult,
   CreateExamRequest,
   CreatedExam,
+  ExamDetail,
   ExamDraft,
   ExamImportRequest,
   ExamSummary,
@@ -19,6 +21,7 @@ import type {
   Question,
   Round,
   SubmitRequest,
+  TeacherOverview,
   UploadedMedia,
 } from '../types';
 
@@ -112,6 +115,18 @@ export const api = createApi({
       ],
     }),
 
+    /** Giao diện giáo viên: số liệu tổng quan (tải lại khi tạo / xoá đề). */
+    getTeacherOverview: build.query<TeacherOverview, void>({
+      queryFn: () => run(teacherService.overview),
+      providesTags: [{ type: 'Exam', id: 'LIST' }],
+    }),
+
+    /** Chi tiết đề: câu hỏi + bảng điểm học sinh. */
+    getExamDetail: build.query<ExamDetail, number>({
+      queryFn: (examId) => run(() => teacherService.examDetail(examId)),
+      providesTags: (_r, _e, examId) => [{ type: 'Exam', id: examId }],
+    }),
+
     deleteExam: build.mutation<void, number>({
       queryFn: (examId) => run(() => examService.remove(examId)),
       invalidatesTags: [
@@ -134,6 +149,8 @@ export const {
   useUploadMediaMutation,
   useCreateExamMutation,
   useDeleteExamMutation,
+  useGetTeacherOverviewQuery,
+  useGetExamDetailQuery,
 } = api;
 
 /** Lấy chuỗi lỗi hiển thị từ `error` của hook RTK Query. */

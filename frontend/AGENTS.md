@@ -27,7 +27,8 @@ Run lint and typecheck before declaring any task done.
 
 This app uses **React Navigation** (not Expo Router). All source code lives in `src/`:
 
-- `src/navigation/` — `RootNavigator` picks `AuthStack` / `UserTabs` / `AdminStack` by `user.role`; param list types in `types.ts`
+- `src/navigation/` — `RootNavigator` picks `AuthStack` / `UserTabs` / `TeacherNavigator` (ADMIN + TEACHER) by `user.role`; param list types in `types.ts`
+- Teacher UI is intentionally minimal (no emoji / game styling / motion): build it from `src/components/teacher/ui.tsx` (Page, StatTile, RowGroup/Row, Badge, ScoreBadge, Segmented, SearchBox, EmptyState, LoadingBlock, ErrorBlock) and `QuestionPreview.tsx`.
 - `src/screens/{auth,user,admin}/` — screen components
 - `src/components/` — reusable UI (Screen, Button, TextField, Card, LoadingView, ErrorView)
 - `src/theme/` — colors, spacing, typography. Style with `StyleSheet` + theme tokens (no NativeWind)
