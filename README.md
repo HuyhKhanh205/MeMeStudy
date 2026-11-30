@@ -20,25 +20,37 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
   - tiến độ học tập.
 - Mỗi vòng thi có 3 bài, mỗi bài 10 câu. Làm xong các bài thì mở khoá vòng tiếp theo. Bài đã làm có thể ôn lại, kể cả bài của đợt thi đã kết thúc.
 - Màn làm bài:
-  - đồng hồ đếm ngược, hết giờ tự nộp;
-  - câu hỏi nghe (phát audio thật, có thanh tiến độ) và câu hỏi hình;
+  - đồng hồ đếm ngược, hết giờ tự nộp; **máy chủ tự tính thời gian làm bài và đánh dấu nộp trễ**;
+  - câu hỏi nghe (phát audio thật hoặc **giọng máy đọc** câu tiếng Anh) và câu hỏi hình;
+  - **chống gian lận** (nếu giáo viên bật): đếm số lần rời ứng dụng, quá số lần cho phép thì tự nộp; chặn chụp màn hình trên điện thoại;
   - hỏi lại khi bấm thoát giữa chừng;
   - nộp lỗi mạng thì giữ nguyên đáp án để nộp lại.
 - Màn kết quả:
   - điểm (thang 100), số sao, thời gian làm;
   - đáp án và giải thích từng câu;
   - nút **"Hỏi Cú AI vì sao sai?"**.
-- Lịch sử bài làm.
+- Lịch sử bài làm; **nhận xét của giáo viên** hiện ở màn Kết quả.
+- **XP, cấp độ và chuỗi ngày học** tính thật từ bài đã làm (mỗi câu đúng +10 XP, ôn tập +2, ôn lỗi sai +3).
+- **Sổ tay lỗi sai:** câu làm sai tự vào sổ, ôn lại theo hộp Leitner (đúng → gặp lại sau 1, 3, 7, 14 ngày; đúng ở hộp 5 là thuộc). Chỉ hiện câu thuộc đề đã được xem lại.
+- **Bảng xếp hạng XP:** lớp em / cả trường, 7 ngày qua / từ trước tới nay.
+- **Lớp của em:** nhập mã lớp thầy cô gửi để vào lớp và nhận đề giao riêng cho lớp.
 - Hồ sơ cá nhân: sửa thông tin, đổi mật khẩu.
 
-**Giáo viên / Quản trị**: giao diện tối giản (nền trắng, icon nét mảnh), 4 tab ở dưới:
+**Giáo viên / Quản trị**: giao diện tối giản (nền trắng, icon nét mảnh), 5 tab ở dưới:
 - **Tổng quan:** số học sinh, số đề đã giao, số bài đã nộp, điểm trung bình, các bài nộp gần đây.
-- **Đề thi:** lọc "Đề giáo viên giao" / "Bài của vòng thi" và tìm kiếm. Chạm vào đề để mở **Chi tiết đề**: số liệu (trung bình, cao nhất, thấp nhất), **bảng điểm từng học sinh** (điểm, số câu đúng, thời gian làm, lúc nộp), xem trước câu hỏi (kèm ảnh, audio, đáp án đúng, lời giải) và xoá đề do giáo viên tạo.
+- **Đề thi:** lọc "Đề giáo viên giao" / "Bài của vòng thi" và tìm kiếm. Chạm vào đề để mở **Chi tiết đề**:
+  - số liệu (trung bình, cao nhất, thấp nhất), **bảng điểm từng học sinh** (điểm, số câu đúng, thời gian làm, lúc nộp, nộp trễ, số lần rời ứng dụng);
+  - chạm một dòng để **viết nhận xét** cho học sinh; **xuất bảng điểm ra Excel** (CSV);
+  - xem trước câu hỏi kèm **thống kê từng câu** (tỉ lệ đúng, số em chọn từng đáp án, câu khó);
+  - **sửa câu hỏi** sau khi tạo (thêm / bớt / sửa câu, ảnh, audio, lời đọc); xoá đề do giáo viên tạo.
+- **Lớp:** tạo lớp (mỗi lớp có **mã tham gia 6 ký tự**, đổi mã được), xem học sinh kèm số bài và điểm trung bình, bỏ học sinh khỏi lớp, **tạo tài khoản hàng loạt** từ danh sách tên (mật khẩu ngẫu nhiên, xuất file Excel để phát cho học sinh).
 - **Cài đặt đề** (mở từ Chi tiết đề):
   - **Cơ bản:** tên đề, thời gian làm bài, ẩn / hiện với học sinh.
   - **Lịch:** giờ mở đề, giờ đóng đề (hạn nộp).
   - **Kết quả:** học sinh xem điểm *ngay / sau khi đóng đề / không cho xem*; xem lại đáp án & lời giải *ngay / sau khi đóng đề / từ một thời điểm / không cho xem*.
   - **Nâng cao:** số lần làm tối đa (1–10), xáo trộn câu hỏi / đáp án, cho ôn tập sau khi nộp.
+  - **Chống gian lận:** chặn chụp màn hình, tự nộp khi rời ứng dụng quá N lần.
+  - **Giao cho lớp:** chọn lớp được làm đề; không chọn lớp nào thì mọi học sinh thấy đề.
   - Cuối màn có đoạn tóm tắt "Học sinh sẽ…" để kiểm tra nhanh.
   - Ngay trong Chi tiết đề còn có: ẩn / hiện nhanh, **nhân bản đề** (bản sao ở trạng thái ẩn), **cho một học sinh làm lại** (xoá bài làm của em đó).
   - Mọi luật đều do **máy chủ** kiểm tra:
@@ -47,13 +59,14 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
     - đáp án và lời giải chỉ gửi về app khi học sinh đã nộp và giáo viên cho xem lại.
 - **Câu hỏi:** ngân hàng câu hỏi, tìm theo nội dung / đáp án / tên đề, lọc theo dạng Chữ / Hình / Nghe, chạm để xem đầy đủ.
 - **Tài khoản:** thông tin, đổi mật khẩu, đăng xuất.
-- **Soạn đề kiểm tra**, theo một trong hai cách:
+- **Soạn đề kiểm tra**, theo một trong ba cách:
   - tải file PDF, Word (`.docx`), ảnh chụp đề hoặc `.txt` lên để Gemini tách thành câu hỏi trắc nghiệm;
+  - **nhờ Gemini soạn đề theo chủ đề** (nhập chủ đề, số câu, khối lớp, có / không câu nghe);
   - **soạn thủ công** từ đầu.
 
   Sau đó giáo viên:
   1. Sửa nội dung câu, các lựa chọn (2–4), đáp án đúng và lời giải; thêm hoặc xoá câu.
-  2. **Gắn ảnh** (từ thư viện ảnh) hoặc **audio** (MP3/M4A/WAV…) cho từng câu: câu có audio thành câu nghe, câu có ảnh thành câu hình. Nghe thử được ngay trên màn soạn đề.
+  2. **Gắn ảnh** (từ thư viện ảnh), **audio** (MP3/M4A/WAV…) hoặc **gõ lời đọc để máy đọc** (giọng tiếng Anh) cho từng câu: câu có audio / lời đọc thành câu nghe, câu có ảnh thành câu hình. Nghe thử được ngay trên màn soạn đề.
   3. Tạo bài kiểm tra; bài hiện ngay ở mục "Đề kiểm tra giáo viên giao" của học sinh.
 - Xoá đề đã tải lên.
 
@@ -223,19 +236,35 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | POST | `/attempts/{id}/submit` | Nộp bài, chấm điểm |
 | GET | `/attempts` | Lịch sử bài làm |
 | GET | `/attempts/{id}/review` | Xem lại đáp án |
-| GET | `/user-data` | Dữ liệu tổng hợp cho các màn học sinh |
+| GET | `/user-data` | Dữ liệu tổng hợp cho các màn học sinh (kèm XP, cấp độ, chuỗi ngày) |
+| GET | `/progress` | XP, cấp độ, chuỗi ngày học |
+| GET | `/progress/leaderboard?scope=class\|all&period=week\|all` | Bảng xếp hạng XP |
+| GET | `/progress/mistakes` | Sổ tay lỗi sai: câu đến hạn ôn, số câu theo hộp |
+| POST | `/progress/mistakes/{questionId}/review` | Chấm một câu ôn `{ choiceId }`, cập nhật hộp Leitner |
+| GET / POST | `/classes` | Lớp của giáo viên / tạo lớp `{ name }` (sinh mã tham gia) |
+| GET / PUT / DELETE | `/classes/{id}` | Chi tiết lớp (học sinh, đề đã giao) / đổi tên / xoá lớp |
+| POST | `/classes/{id}/code` | Đổi mã tham gia |
+| POST | `/classes/{id}/students` | Tạo tài khoản hàng loạt `{ names: [...] }` → tên đăng nhập + mật khẩu (chỉ trả một lần) |
+| DELETE | `/classes/{id}/members/{userId}` | Bỏ học sinh khỏi lớp |
+| GET | `/classes/mine` | Lớp của học sinh |
+| POST | `/classes/join` | Học sinh vào lớp bằng mã `{ code }` |
+| DELETE | `/classes/mine/{id}` | Học sinh rời lớp |
 | GET | `/questions` | Danh sách câu hỏi (giáo viên) |
 | GET | `/ai/status` | AI đã bật chưa |
 | POST | `/ai/explain` | Cú AI giải thích câu sai |
 | GET / POST | `/exams` | Danh sách đề (kèm số bài nộp, điểm trung bình) / tạo đề (giáo viên); câu hỏi có thể kèm `imageUrl` / `audioUrl` dạng `media:<id>` |
 | GET | `/exams/{id}` | Chi tiết đề cho giáo viên: cài đặt, số liệu, bảng điểm học sinh, câu hỏi kèm đáp án |
-| PUT | `/exams/{id}/settings` | Lưu cài đặt đề (tên, thời gian, ẩn/hiện, giờ mở/đóng, số lần, xem điểm, xem lại, xáo trộn, ôn tập) |
+| PUT | `/exams/{id}/settings` | Lưu cài đặt đề (tên, thời gian, ẩn/hiện, giờ mở/đóng, số lần, xem điểm, xem lại, xáo trộn, ôn tập, chống gian lận) |
+| PUT | `/exams/{id}/questions` | Sửa câu hỏi của đề giáo viên (thay toàn bộ; điểm bài đã nộp giữ nguyên) |
+| GET / PUT | `/exams/{id}/classes` | Đề giao cho lớp nào `{ classIds }` (rỗng = mọi học sinh) |
+| PUT | `/exams/{id}/attempts/{attemptId}/comment` | Nhận xét của giáo viên cho một bài làm |
 | POST | `/exams/{id}/duplicate` | Nhân bản đề → đề giáo viên mới, đang ẩn |
 | DELETE | `/exams/{id}/attempts/{attemptId}` | Cho học sinh làm lại (xoá một bài làm) |
 | GET | `/teacher/overview` | Số liệu màn Tổng quan của giáo viên |
 | POST | `/media` | Giáo viên tải ảnh (≤ 3 MB) / audio (≤ 10 MB) dạng base64 → `{ url: "media:<id>" }`. Backend nhận dạng loại file theo nội dung |
 | GET | `/media/{id}` | Trả file ảnh / audio (không cần token, hỗ trợ `Range` để tua audio) |
 | POST | `/exams/import` | Gửi file đề (base64), AI tách câu hỏi, trả bản nháp |
+| POST | `/exams/generate` | Gemini soạn đề theo chủ đề `{ topic, count, level?, listening?, notes? }` → bản nháp |
 | DELETE | `/exams/{id}` | Xoá đề giáo viên đã tải lên |
 
 ## Build & deploy
@@ -256,9 +285,12 @@ Chi tiết từng bước: [docs/ke-hoach-hoan-thien-va-deploy.md](docs/ke-hoach
 
 - ~~Đáp án đúng có trong dữ liệu gửi về app~~: **đã sửa 30/11**. `GET /user-data` chỉ gửi đáp án và lời giải của câu thuộc đề học sinh đã nộp, khi giáo viên cho xem lại.
 - **Giờ trên màn Cài đặt đề** nhập theo giờ của máy giáo viên; nhãn giờ do máy chủ tạo dùng giờ Việt Nam.
-- **Admin chưa sửa / xoá được câu hỏi của các vòng thi gốc.** Giáo viên tạo đề mới (soạn tay hoặc bằng AI), xoá được đề mình tạo, nhưng chưa sửa được đề sau khi tạo.
+- **Chưa sửa được câu hỏi của các vòng thi gốc.** Đề giáo viên tạo thì sửa được; muốn sửa bài của vòng, hãy nhân bản rồi sửa bản sao.
+- **Sửa câu hỏi của đề đã có bài nộp:** điểm cũ giữ nguyên, nhưng chi tiết từng câu của bài cũ không xem lại được nữa (app hỏi lại trước khi lưu).
+- **Chặn chụp màn hình** chỉ có tác dụng trên điện thoại (không có trên web).
+- **Lớp học, sổ tay lỗi sai, bảng xếp hạng** cần backend + MariaDB (chế độ mock chưa hỗ trợ).
 - **File ảnh / audio tải lên rồi bỏ dở** (không tạo đề) vẫn nằm trong database. Xoá đề thì file của đề bị xoá theo.
-- **Dữ liệu mẫu cũ không có file audio thật:** các câu nghe mẫu chỉ giả lập phát 6 giây. Đề giáo viên tự soạn mới có audio thật.
+- **Câu nghe của dữ liệu mẫu** dùng giọng máy đọc câu tiếng Anh lấy từ lời giải (không có file audio thật).
 - **Tài khoản demo dùng mật khẩu công khai** `123456`.
 
 ## Kiểm tra code
