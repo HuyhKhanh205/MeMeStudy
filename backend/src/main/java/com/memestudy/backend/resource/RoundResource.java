@@ -53,10 +53,11 @@ public class RoundResource {
             @QueryParam("examId") Integer examId,
             @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader
     ) {
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        UserDto user = InMemoryStore.findUserById(userId != null ? userId : 1);
+        UserDto user = InMemoryStore.findUserById(JwtUtil.requireUserId(authHeader));
         if (user == null) {
-            user = InMemoryStore.findUserById(1);
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(ApiResponse.error("Tài khoản không còn tồn tại, vui lòng đăng nhập lại."))
+                    .build();
         }
 
         RoundDto round = InMemoryStore.findRoundById(roundId);

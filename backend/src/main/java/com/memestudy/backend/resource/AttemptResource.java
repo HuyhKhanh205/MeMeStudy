@@ -5,7 +5,6 @@ import com.memestudy.backend.model.AttemptDto;
 import com.memestudy.backend.model.AttemptResultDto;
 import com.memestudy.backend.model.QuestionDto;
 import com.memestudy.backend.model.SubmitRequestDto;
-import com.memestudy.backend.model.UserDto;
 import com.memestudy.backend.security.JwtUtil;
 import com.memestudy.backend.store.InMemoryStore;
 import jakarta.ws.rs.Consumes;
@@ -34,11 +33,8 @@ public class AttemptResource {
 
     @GET
     public Response getMyResults(@HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        UserDto user = InMemoryStore.findUserById(userId != null ? userId : 1);
-        int targetUserId = user != null ? user.getId() : 1;
-
-        List<AttemptResultDto> results = InMemoryStore.getResultsForUser(targetUserId);
+        int userId = JwtUtil.requireUserId(authHeader);
+        List<AttemptResultDto> results = InMemoryStore.getResultsForUser(userId);
         return Response.ok(ApiResponse.ok(results)).build();
     }
 
@@ -49,14 +45,14 @@ public class AttemptResource {
             SubmitRequestDto body,
             @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader
     ) {
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
+        int userId = JwtUtil.requireUserId(authHeader);
         AttemptDto attempt = InMemoryStore.getActiveAttempt(attemptId);
         if (attempt == null) {
             return Response.status(Response.Status.NOT_FOUND)
                     .entity(ApiResponse.error("Không tìm thấy lượt thi."))
                     .build();
         }
-        if (userId != null && attempt.getUserId() != userId) {
+        if (attempt.getUserId() != userId) {
             return Response.status(Response.Status.FORBIDDEN)
                     .entity(ApiResponse.error("Bạn không có quyền nộp lượt thi này."))
                     .build();
@@ -130,8 +126,7 @@ public class AttemptResource {
             @PathParam("attemptId") int attemptId,
             @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader
     ) {
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        int targetUserId = userId != null ? userId : 1;
+        int targetUserId = JwtUtil.requireUserId(authHeader);
 
         List<AttemptResultDto> results = InMemoryStore.getResultsForUser(targetUserId);
         AttemptResultDto found = null;

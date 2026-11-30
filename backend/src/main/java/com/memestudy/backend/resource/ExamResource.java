@@ -226,12 +226,12 @@ public class ExamResource {
         return userId == null ? null : InMemoryStore.findUserById(userId);
     }
 
-    /** null nếu là giáo viên / quản trị; ngược lại là Response 401/403. */
-    private static Response requireTeacher(String authHeader) {
+    /** null nếu là giáo viên / quản trị; ngược lại là Response 401/403. Dùng chung cho QuestionResource. */
+    static Response requireTeacher(String authHeader) {
         UserDto user = currentUser(authHeader);
         if (user == null) return error(Response.Status.UNAUTHORIZED, "Bạn cần đăng nhập.");
         if (!"TEACHER".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(user.getRole())) {
-            return error(Response.Status.FORBIDDEN, "Chỉ giáo viên hoặc quản trị mới quản lý được đề.");
+            return error(Response.Status.FORBIDDEN, "Chỉ giáo viên hoặc quản trị mới dùng được chức năng này.");
         }
         return null;
     }
