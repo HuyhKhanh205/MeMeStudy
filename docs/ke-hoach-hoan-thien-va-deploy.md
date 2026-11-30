@@ -1,7 +1,7 @@
 # Rà soát chức năng chưa hoàn thiện & kế hoạch deploy — MeMeStudy
 
 > Ngày rà soát: 26/11/2026 · Nhánh `Khanh-AI-Gemini-TaiDe` (commit `b41e312`) · Người rà: Khánh (có AI hỗ trợ)
-> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2). **Đã có `Dockerfile` + `eas.json`** (mục 3.3, chạy thử ở mục 3.7). **Cập nhật 30/11: đã sửa nốt L6, L7 và dọn dẹp mục 2.4** (kết quả ở mục 2.5); **sửa thêm lỗ hổng phân quyền** (mục 2.6); **sửa lỗi nộp bài + thêm ảnh/audio cho câu hỏi** (mục 2.7); **giao diện giáo viên tối giản + bảng điểm học sinh** (mục 2.8).
+> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2). **Đã có `Dockerfile` + `eas.json`** (mục 3.3, chạy thử ở mục 3.7). **Cập nhật 30/11: đã sửa nốt L6, L7 và dọn dẹp mục 2.4** (kết quả ở mục 2.5); **sửa thêm lỗ hổng phân quyền** (mục 2.6); **sửa lỗi nộp bài + thêm ảnh/audio cho câu hỏi** (mục 2.7); **giao diện giáo viên tối giản + bảng điểm học sinh** (mục 2.8); **cài đặt đề thi** (mục 2.9).
 > Đi kèm: [bao-cao-tien-do.md](bao-cao-tien-do.md) · [ke-hoach-tong-the.md](ke-hoach-tong-the.md) · [ai-basic.md](ai-basic.md)
 
 ## 1. Tóm tắt
@@ -226,6 +226,64 @@ Kết quả kiểm tra:
   - soạn tay một đề thử → tự mở chi tiết đề → xoá đề (đề thử đã xoá; đề 9001 và bài làm của giáo viên không bị đụng tới).
 - `tsc` / lint sạch.
 - **Chưa thử:** trên điện thoại thật.
+
+### 2.9. Cài đặt đề thi — quản lý từ cơ bản đến nâng cao (30/11/2026)
+
+**Dữ liệu:** bảng mới `exam_settings` (database cũ tự được thêm bảng khi backend khởi động).
+- Đề không có dòng cài đặt dùng mặc định, giữ nguyên cách hoạt động cũ: luôn hiện, không giới hạn giờ, làm 1 lần, xem điểm và xem lại ngay, cho ôn tập.
+- Thời điểm lưu dạng epoch ms; nhãn hiển thị theo giờ Việt Nam.
+
+**Các cài đặt** (màn `ExamSettingsScreen`, API `PUT /exams/{id}/settings`):
+
+| Nhóm | Cài đặt |
+| --- | --- |
+| Cơ bản | Tên đề, thời gian làm bài (1–180 phút), ẩn / hiện với học sinh |
+| Lịch | Giờ mở đề, giờ đóng đề (hạn nộp; nhãn "Hạn …" ở trang chủ học sinh cập nhật theo) |
+| Kết quả | Xem điểm: ngay / sau khi đóng đề / không cho xem. Xem lại đáp án & lời giải: ngay / sau khi đóng đề / từ một thời điểm / không cho xem (không sớm hơn lúc được xem điểm) |
+| Nâng cao | Số lần làm tối đa 1–10 (chỉ tính bài chính thức), xáo trộn câu hỏi, xáo trộn đáp án, cho ôn tập sau khi nộp |
+| Thao tác | Ẩn / hiện nhanh, nhân bản đề (`POST /exams/{id}/duplicate`, bản sao ẩn, sao cả ảnh / audio), cho một học sinh làm lại (`DELETE /exams/{id}/attempts/{attemptId}`) |
+
+Bài của vòng thi chỉ chỉnh được thời gian, kết quả, xáo trộn và ôn tập; vẫn luôn hiện và mở theo tiến độ vòng.
+
+**Máy chủ áp dụng cho học sinh** (`StudentView`, `checkCanStartExam`):
+- **Bắt đầu bài chính thức:** đề phải đang hiện, trong giờ mở, chưa dùng hết số lần làm.
+- **Ôn tập:** giáo viên phải cho ôn tập và đã tới lúc xem lại bài; đề giáo viên giao phải làm chính thức trước.
+- **Chế độ làm bài** (chính thức / ôn tập) chốt lúc bắt đầu, không tin giá trị app gửi lúc nộp.
+- **Chưa tới lúc xem điểm:** kết quả trả về có `scoreHidden` và điểm bị che; điểm thật vẫn lưu, giáo viên vẫn thấy.
+- **Chưa tới lúc xem lại:** `reviewHidden`; `/attempts/{id}/review` và AI giải thích trả 403.
+- **`/user-data`:**
+  - đề ẩn bị bỏ khỏi danh sách đề giao;
+  - mỗi đề kèm trạng thái, giờ mở / đóng, số lần đã làm;
+  - **đáp án / lời giải chỉ gửi cho câu thuộc đề đã nộp và được xem lại.** Như vậy đã sửa luôn hạn chế cũ "đáp án nằm sẵn trong dữ liệu gửi về app".
+
+**App học sinh:**
+- **Thẻ đề giao:** "Hạn …", "x/y lần", "Mở lúc …" / "Đã đóng" (khoá nút), "Đã nộp · chờ công bố điểm", "Làm lần 2 →".
+- **Màn Làm bài:** xáo trộn câu và đáp án, chỉ chặn khi đã hết lượt làm.
+- **Màn Kết quả:** "Điểm sẽ được công bố lúc …", khoá phần xem lại kèm thời điểm mở.
+- **Lịch sử và Vòng thi:** hiện "Chờ công bố".
+- **Sửa thêm:**
+  - danh sách rỗng từ máy chủ giờ được áp dụng (trước đây app giữ danh sách cũ);
+  - điểm vòng ở Lịch sử không còn cộng đề giáo viên giao.
+
+**Kiểm tra:**
+- **Cài đặt đề: 46/46 trường hợp API đạt** (`settings_test.py`):
+  - kiểm tra dữ liệu, 403 với học sinh;
+  - ẩn đề, hẹn giờ mở, đổi thời gian;
+  - chưa nộp → không lộ đáp án; che điểm khi nộp, điểm thật vẫn trong DB, giáo viên thấy điểm;
+  - xem lại / AI giải thích → 403; ôn tập bị chặn trước giờ xem lại;
+  - lần 2 / lần 3 với giới hạn 2 lần; cho làm lại;
+  - đóng đề → học sinh thấy điểm và đáp án, không làm chính thức được nhưng ôn tập được;
+  - xem điểm ngay nhưng xem lại sau; tắt ôn tập;
+  - nhân bản (kể cả bài của vòng).
+- **Các bộ kiểm tra cũ vẫn đạt** (2 trường hợp đổi sang `mode=practice` vì luật mới: bài đã làm thì làm lại phải ở chế độ ôn tập).
+- **App web (backend thật, khổ 390px):**
+  - giáo viên chỉnh cài đặt (thời gian 15 phút, hạn +1 giờ, điểm và xem lại sau khi đóng, 2 lần, xáo câu); đoạn tóm tắt "Học sinh sẽ…" đúng; lưu xong Chi tiết đề hiện nhãn;
+  - học sinh thấy "15 phút · Hạn … · 0/2 lần", làm bài với đồng hồ 15 phút;
+  - Kết quả hiện "Điểm sẽ được công bố lúc …" và khoá xem lại; Trang chủ "1/2 lần · Đã nộp · chờ công bố điểm · Làm lần 2"; Lịch sử "Chờ công bố";
+  - giáo viên ẩn đề → thẻ biến mất khỏi Trang chủ.
+  - Đề thử đã xoá.
+- `tsc` / lint sạch, `expo export --platform android` build được.
+- **Chưa thử:** trên điện thoại thật; chế độ mock chỉ hỗ trợ một phần (nhân bản và cho làm lại cần backend).
 
 ## 3. Kế hoạch deploy
 

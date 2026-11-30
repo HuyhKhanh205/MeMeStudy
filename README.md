@@ -34,6 +34,17 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
 **Giáo viên / Quản trị**: giao diện tối giản (nền trắng, icon nét mảnh), 4 tab ở dưới:
 - **Tổng quan:** số học sinh, số đề đã giao, số bài đã nộp, điểm trung bình, các bài nộp gần đây.
 - **Đề thi:** lọc "Đề giáo viên giao" / "Bài của vòng thi" và tìm kiếm. Chạm vào đề để mở **Chi tiết đề**: số liệu (trung bình, cao nhất, thấp nhất), **bảng điểm từng học sinh** (điểm, số câu đúng, thời gian làm, lúc nộp), xem trước câu hỏi (kèm ảnh, audio, đáp án đúng, lời giải) và xoá đề do giáo viên tạo.
+- **Cài đặt đề** (mở từ Chi tiết đề):
+  - **Cơ bản:** tên đề, thời gian làm bài, ẩn / hiện với học sinh.
+  - **Lịch:** giờ mở đề, giờ đóng đề (hạn nộp).
+  - **Kết quả:** học sinh xem điểm *ngay / sau khi đóng đề / không cho xem*; xem lại đáp án & lời giải *ngay / sau khi đóng đề / từ một thời điểm / không cho xem*.
+  - **Nâng cao:** số lần làm tối đa (1–10), xáo trộn câu hỏi / đáp án, cho ôn tập sau khi nộp.
+  - Cuối màn có đoạn tóm tắt "Học sinh sẽ…" để kiểm tra nhanh.
+  - Ngay trong Chi tiết đề còn có: ẩn / hiện nhanh, **nhân bản đề** (bản sao ở trạng thái ẩn), **cho một học sinh làm lại** (xoá bài làm của em đó).
+  - Mọi luật đều do **máy chủ** kiểm tra:
+    - đề ẩn hoặc ngoài giờ thì không làm được;
+    - điểm chưa công bố thì bị che;
+    - đáp án và lời giải chỉ gửi về app khi học sinh đã nộp và giáo viên cho xem lại.
 - **Câu hỏi:** ngân hàng câu hỏi, tìm theo nội dung / đáp án / tên đề, lọc theo dạng Chữ / Hình / Nghe, chạm để xem đầy đủ.
 - **Tài khoản:** thông tin, đổi mật khẩu, đăng xuất.
 - **Soạn đề kiểm tra**, theo một trong hai cách:
@@ -208,7 +219,7 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | GET / PUT | `/auth/profile` | Xem / sửa hồ sơ |
 | PUT | `/auth/password` | Đổi mật khẩu |
 | GET | `/rounds`, `/rounds/{id}` | Danh sách / chi tiết vòng thi |
-| POST | `/rounds/{roundId}/attempts?examId=` | Bắt đầu làm bài (không trả đáp án đúng) |
+| POST | `/rounds/{roundId}/attempts?examId=&mode=` | Bắt đầu làm bài (`mode=practice` để ôn tập), máy chủ kiểm tra cài đặt đề; không trả đáp án đúng |
 | POST | `/attempts/{id}/submit` | Nộp bài, chấm điểm |
 | GET | `/attempts` | Lịch sử bài làm |
 | GET | `/attempts/{id}/review` | Xem lại đáp án |
@@ -217,7 +228,10 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | GET | `/ai/status` | AI đã bật chưa |
 | POST | `/ai/explain` | Cú AI giải thích câu sai |
 | GET / POST | `/exams` | Danh sách đề (kèm số bài nộp, điểm trung bình) / tạo đề (giáo viên); câu hỏi có thể kèm `imageUrl` / `audioUrl` dạng `media:<id>` |
-| GET | `/exams/{id}` | Chi tiết đề cho giáo viên: số liệu, bảng điểm học sinh, câu hỏi kèm đáp án |
+| GET | `/exams/{id}` | Chi tiết đề cho giáo viên: cài đặt, số liệu, bảng điểm học sinh, câu hỏi kèm đáp án |
+| PUT | `/exams/{id}/settings` | Lưu cài đặt đề (tên, thời gian, ẩn/hiện, giờ mở/đóng, số lần, xem điểm, xem lại, xáo trộn, ôn tập) |
+| POST | `/exams/{id}/duplicate` | Nhân bản đề → đề giáo viên mới, đang ẩn |
+| DELETE | `/exams/{id}/attempts/{attemptId}` | Cho học sinh làm lại (xoá một bài làm) |
 | GET | `/teacher/overview` | Số liệu màn Tổng quan của giáo viên |
 | POST | `/media` | Giáo viên tải ảnh (≤ 3 MB) / audio (≤ 10 MB) dạng base64 → `{ url: "media:<id>" }`. Backend nhận dạng loại file theo nội dung |
 | GET | `/media/{id}` | Trả file ảnh / audio (không cần token, hỗ trợ `Range` để tua audio) |
@@ -240,7 +254,8 @@ Chi tiết từng bước: [docs/ke-hoach-hoan-thien-va-deploy.md](docs/ke-hoach
 
 ## Hạn chế đã biết
 
-- **Đáp án đúng có trong dữ liệu gửi về app** (`GET /user-data`). App tự tính phần xem lại bài trên máy, nên học sinh rành kỹ thuật có thể xem đáp án qua công cụ mạng của trình duyệt. Điểm vẫn do backend chấm. Hướng sửa: bỏ đáp án khỏi `/user-data`, màn kết quả lấy từ `/attempts/{id}/review`.
+- ~~Đáp án đúng có trong dữ liệu gửi về app~~: **đã sửa 30/11**. `GET /user-data` chỉ gửi đáp án và lời giải của câu thuộc đề học sinh đã nộp, khi giáo viên cho xem lại.
+- **Giờ trên màn Cài đặt đề** nhập theo giờ của máy giáo viên; nhãn giờ do máy chủ tạo dùng giờ Việt Nam.
 - **Admin chưa sửa / xoá được câu hỏi của các vòng thi gốc.** Giáo viên tạo đề mới (soạn tay hoặc bằng AI), xoá được đề mình tạo, nhưng chưa sửa được đề sau khi tạo.
 - **File ảnh / audio tải lên rồi bỏ dở** (không tạo đề) vẫn nằm trong database. Xoá đề thì file của đề bị xoá theo.
 - **Dữ liệu mẫu cũ không có file audio thật:** các câu nghe mẫu chỉ giả lập phát 6 giây. Đề giáo viên tự soạn mới có audio thật.
