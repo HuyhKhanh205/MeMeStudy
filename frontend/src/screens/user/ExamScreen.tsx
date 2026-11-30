@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -24,8 +25,8 @@ import {
   StepProgress,
 } from '../../components/game';
 import Emoji from '../../components/Emoji';
-import type { EmojiName } from '../../components/emojiAssets';
 import { Float, PopIn, Pulse } from '../../components/motion';
+import { useAudioClip } from '../../hooks/useAudioClip';
 import { useCountdown } from '../../hooks/useCountdown';
 import { useResponsive } from '../../hooks/useResponsive';
 import type { UserStackParamList } from '../../navigation/types';
@@ -40,10 +41,21 @@ import {
 import { gameColors, gameFonts, gameGradients, gameShadows, spacing } from '../../theme';
 import { ApiError } from '../../types/api';
 import { confirm, showAlert } from '../../utils/confirm';
+import { emojiNameOf, resolveMediaUri } from '../../utils/media';
 
 type Props = NativeStackScreenProps<UserStackParamList, 'Exam'>;
 
 const LETTERS = 'ABCDEFGH';
+
+/** Trộn ngẫu nhiên (Fisher–Yates) — dùng khi giáo viên bật xáo trộn câu hỏi / đáp án. */
+function shuffled<T>(items: T[]): T[] {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
 
 export default function ExamScreen({ navigation, route }: Props) {
   const { roundId, roundTitle } = route.params;
@@ -73,7 +85,12 @@ export default function ExamScreen({ navigation, route }: Props) {
   }, [roundId, targetExamId]);
 
   // Lấy 10 câu hỏi của bài thi
-  const questions: MockQuestionItem[] = mockApi.getQuestionsForExam(exam.id);
+  // Thứ tự câu / đáp án chốt một lần khi mở bài (xáo trộn nếu giáo viên bật trong cài đặt đề)
+  const [questions] = useState<MockQuestionItem[]>(() => {
+    const base = mockApi.getQuestionsForExam(exam.id);
+    const ordered = exam.shuffleQuestions ? shuffled(base) : base;
+    return exam.shuffleChoices ? ordered.map((q) => ({ ...q, choices: shuffled(q.choices) })) : ordered;
+  });
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -97,13 +114,14 @@ export default function ExamScreen({ navigation, route }: Props) {
     setCurrentIndex(next);
   }, []);
 
-  // Chặn thi lại bài thi chính thức đã hoàn thành (nếu không phải chế độ ôn tập)
+  // Chặn làm lại bài chính thức khi đã dùng hết số lần giáo viên cho phép (mặc định 1 lần)
   useEffect(() => {
     if (mode !== 'exam') return;
-    const existingAttempt = getRuntimeAttempts().find(
-      (a) => a.roundId === roundId && a.examId === exam.id
+    const official = getRuntimeAttempts().filter(
+      (a) => a.roundId === roundId && a.examId === exam.id && (a.mode ?? 'exam') !== 'practice'
     );
-    if (existingAttempt) {
+    const existingAttempt = official[0];
+    if (existingAttempt && official.length >= (exam.maxAttempts ?? 1)) {
       submittedRef.current = true;
       void showAlert(
         'Bài thi đã hoàn thành',
@@ -118,6 +136,10 @@ export default function ExamScreen({ navigation, route }: Props) {
           correctCount: existingAttempt.correctCount,
           totalQuestions: existingAttempt.totalQuestions,
           submittedAt: existingAttempt.submittedAt,
+          scoreHidden: existingAttempt.scoreHidden,
+          reviewHidden: existingAttempt.reviewHidden,
+          scoreAvailableAt: existingAttempt.scoreAvailableAt,
+          reviewAvailableAt: existingAttempt.reviewAvailableAt,
           review: existingAttempt.review?.map((r) => ({
             questionId: r.questionId,
             correct: r.correct,
@@ -127,9 +149,37 @@ export default function ExamScreen({ navigation, route }: Props) {
         fromHistory: true,
       });
     }
+  }, [exam.id, exam.maxAttempts, mode, navigation, roundId]);
+
+  // Tạo lượt thi NGAY KHI MỞ BÀI: bài không làm được (vòng chưa mở, đợt đã kết thúc...) thì báo luôn,
+  // không để học sinh làm hết bài mới biết lúc nộp. Lỗi mạng thì bỏ qua — lúc nộp sẽ tạo lại.
+  useEffect(() => {
+    if (submittedRef.current) return;
+    let cancelled = false;
+    mockApi.startAttempt(roundId, exam.id, mode).then(
+      (attempt) => {
+        if (!cancelled && attemptIdRef.current == null) attemptIdRef.current = attempt.id;
+      },
+      (e: unknown) => {
+        if (cancelled || !(e instanceof ApiError) || (e.status !== 400 && e.status !== 404)) return;
+        submittedRef.current = true;
+        void showAlert('Chưa làm được bài này', e.message).then(() => navigation.goBack());
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [exam.id, mode, navigation, roundId]);
 
   const toggleAudio = () => {
+    if (audioUri) {
+      // Audio thật (giáo viên tải lên): expo-audio phát / dừng; đếm số lần nghe khi bắt đầu phát
+      void audioClip.toggle().then((started) => {
+        if (started) setAudioPlayCount((c) => c + 1);
+      });
+      return;
+    }
+    // Dữ liệu mẫu cũ chỉ có tên file .mp3 không tồn tại → giả lập đang phát 6 giây
     if (isPlayingAudio) {
       setIsPlayingAudio(false);
       if (audioTimerRef.current) clearTimeout(audioTimerRef.current);
@@ -168,20 +218,26 @@ export default function ExamScreen({ navigation, route }: Props) {
       const durationSeconds = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
       // Tạo lượt thi (chỉ lần đầu) rồi nộp. Ở chế độ backend thật, lỗi mạng sẽ ném ra
       // và không có điểm "giả" nào được hiện ra khi bài chưa lưu vào database.
-      if (attemptIdRef.current == null) {
-        const attempt = await mockApi.startAttempt(roundId, exam.id);
+      const body = {
+        answers: questions.map((q) => ({
+          questionId: q.id,
+          choiceId: answers[q.id] ?? null,
+        })),
+      };
+      const newAttempt = async () => {
+        const attempt = await mockApi.startAttempt(roundId, exam.id, mode);
         attemptIdRef.current = attempt.id;
+        return attempt.id;
+      };
+      const attemptId = attemptIdRef.current ?? (await newAttempt());
+      let result;
+      try {
+        result = await mockApi.submitAttempt(attemptId, body, { durationSeconds, mode });
+      } catch (err) {
+        // 404 = máy chủ không còn lượt thi này (vd. backend vừa khởi động lại) → tạo lượt mới, nộp lại 1 lần
+        if (!(err instanceof ApiError) || err.status !== 404) throw err;
+        result = await mockApi.submitAttempt(await newAttempt(), body, { durationSeconds, mode });
       }
-      const result = await mockApi.submitAttempt(
-        attemptIdRef.current,
-        {
-          answers: questions.map((q) => ({
-            questionId: q.id,
-            choiceId: answers[q.id] ?? null,
-          })),
-        },
-        { durationSeconds, mode }
-      );
 
       // Thêm thông tin bài thi vào kết quả để màn Result sử dụng
       (result as any).examId = exam.id;
@@ -234,6 +290,11 @@ export default function ExamScreen({ navigation, route }: Props) {
   };
 
   const question = questions[currentIndex];
+  const imageUri = resolveMediaUri(question.imageUrl);
+  const imageEmoji = emojiNameOf(question.imageUrl);
+  const audioUri = resolveMediaUri(question.audioUrl);
+  const audioClip = useAudioClip(audioUri);
+  const audioPlaying = audioUri ? audioClip.playing : isPlayingAudio;
   const total = questions.length;
   const isLast = currentIndex === total - 1;
   const currentAnswered = answers[question.id] != null;
@@ -275,36 +336,56 @@ export default function ExamScreen({ navigation, route }: Props) {
 
         <Text style={styles.questionContent}>{question.content}</Text>
 
-        {/* Phần hiển thị riêng theo dạng câu hỏi: LISTENING hoặc IMAGE */}
-        {question.type === 'LISTENING' && (
+        {/* Ảnh / audio của câu (có thể có cả hai): file giáo viên tải lên, hoặc emoji / audio giả lập của dữ liệu mẫu */}
+        {(question.type === 'LISTENING' || question.audioUrl) && (
           <View style={styles.listeningCard}>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={audioPlaying ? 'Dừng audio' : 'Nghe audio'}
               onPress={toggleAudio}
-              style={[styles.audioBtn, isPlayingAudio && styles.audioBtnPlaying]}
+              style={[styles.audioBtn, audioPlaying && styles.audioBtnPlaying]}
             >
               <Ionicons
-                name={isPlayingAudio ? 'pause-circle' : 'volume-high'}
+                name={audioPlaying ? 'pause-circle' : 'volume-high'}
                 size={28}
                 color="#ffffff"
               />
               <Text style={styles.audioBtnText}>
-                {isPlayingAudio ? 'Đang phát âm thanh...' : 'Bấm để nghe audio'}
+                {audioPlaying ? 'Đang phát âm thanh...' : 'Bấm để nghe audio'}
               </Text>
             </Pressable>
+            {audioUri ? (
+              <View style={styles.audioTrack}>
+                <View
+                  style={[styles.audioTrackFill, { width: `${Math.round(audioClip.progress * 100)}%` }]}
+                />
+              </View>
+            ) : null}
             <Text style={styles.audioMeta}>
-              {audioPlayCount > 0
-                ? `Đã nghe: ${audioPlayCount} lần (Cho phép nghe lại)`
-                : 'Bấm nút trên để nghe giọng đọc bản xứ'}
+              {audioUri && audioPlaying
+                ? audioClip.timeLabel
+                : audioPlayCount > 0
+                  ? `Đã nghe: ${audioPlayCount} lần (Cho phép nghe lại)`
+                  : 'Bấm nút trên để nghe giọng đọc bản xứ'}
             </Text>
           </View>
         )}
 
-        {question.type === 'IMAGE' && question.imageUrl && (
+        {(imageUri || imageEmoji) && (
           <View style={styles.imageCard}>
-            <View style={styles.imageIllustrationBox}>
-              <Emoji name={question.imageUrl as EmojiName} size={80} />
-            </View>
+            {imageUri ? (
+              <Image
+                source={{ uri: imageUri }}
+                style={styles.questionImage}
+                contentFit="contain"
+                transition={150}
+                accessibilityLabel="Hình minh hoạ của câu hỏi"
+              />
+            ) : imageEmoji ? (
+              <View style={styles.imageIllustrationBox}>
+                <Emoji name={imageEmoji} size={80} />
+              </View>
+            ) : null}
             <Text style={styles.imageHint}>Quan sát hình ảnh và chọn đáp án đúng nhất</Text>
           </View>
         )}
@@ -332,7 +413,7 @@ export default function ExamScreen({ navigation, route }: Props) {
         </View>
 
         {/* Chế độ ÔN TẬP: Hiện ngay giải thích đúng/sai sau khi chọn */}
-        {mode === 'practice' && currentAnswered && (
+        {mode === 'practice' && currentAnswered && question.correctChoiceId >= 0 && (
           <View
             style={[
               styles.explanationBox,
@@ -454,7 +535,7 @@ export default function ExamScreen({ navigation, route }: Props) {
 
             <View style={styles.headerTitleWrap}>
               <Text style={styles.headerTitle} numberOfLines={1}>
-                {roundTitle} · Bài {exam.order}
+                {roundTitle} · {exam.order > 0 ? `Bài ${exam.order}` : exam.title}
               </Text>
               {mode === 'practice' && (
                 <View style={styles.practiceBadge}>
@@ -696,6 +777,22 @@ const styles = StyleSheet.create({
     padding: 12,
     alignItems: 'center',
     gap: 6,
+  },
+  questionImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+  },
+  audioTrack: {
+    width: '100%',
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#bfdbfe',
+    overflow: 'hidden',
+  },
+  audioTrackFill: {
+    height: 6,
+    backgroundColor: '#2563eb',
   },
   imageIllustrationBox: {
     width: 100,

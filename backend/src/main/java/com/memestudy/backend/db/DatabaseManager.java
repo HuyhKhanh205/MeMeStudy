@@ -218,6 +218,29 @@ public class DatabaseManager {
         } catch (Exception ignored) {
         }
 
+        // Bảng ảnh / audio của câu hỏi (thêm 30/11/2026) — tạo cho database cũ chưa có
+        try (Statement st = conn.createStatement()) {
+            st.executeUpdate("CREATE TABLE IF NOT EXISTS question_media ( "
+                    + "  id INT AUTO_INCREMENT PRIMARY KEY, "
+                    + "  kind VARCHAR(10) NOT NULL, "
+                    + "  mime_type VARCHAR(100) NOT NULL, "
+                    + "  file_name VARCHAR(255) DEFAULT NULL, "
+                    + "  size_bytes INT NOT NULL, "
+                    + "  data MEDIUMBLOB NOT NULL, "
+                    + "  uploaded_by INT DEFAULT NULL, "
+                    + "  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP "
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        } catch (Exception e) {
+            System.err.println("[MariaDB] Không tạo được bảng question_media: " + e.getMessage());
+        }
+
+        // Bảng cài đặt đề (thêm 30/11/2026): ẩn/hiện, lịch mở/đóng, số lần làm, chính sách xem điểm / xem lại...
+        try (Statement st = conn.createStatement()) {
+            st.executeUpdate(com.memestudy.backend.store.ExamSettingsStore.DDL);
+        } catch (Exception e) {
+            System.err.println("[MariaDB] Không tạo được bảng exam_settings: " + e.getMessage());
+        }
+
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT id, password_hash FROM users WHERE username IN ('user', 'admin', 'teacher')")) {
             try (ResultSet rs = ps.executeQuery()) {

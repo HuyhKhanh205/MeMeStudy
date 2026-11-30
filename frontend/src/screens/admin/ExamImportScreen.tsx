@@ -1,16 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as DocumentPicker from 'expo-document-picker';
-import { File as FsFile } from 'expo-file-system';
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Emoji from '../../components/Emoji';
+import DraftQuestionCard from '../../components/exam/DraftQuestionCard';
 import { Animated, Float, listEntering } from '../../components/motion';
 import Screen from '../../components/Screen';
 import TextField from '../../components/TextField';
-import type { AdminStackParamList } from '../../navigation/types';
+import type { TeacherStackParamList } from '../../navigation/types';
 import {
   queryErrorMessage,
   useCreateExamMutation,
@@ -20,8 +20,10 @@ import {
 import { colors, radius, spacing } from '../../theme';
 import type { DraftQuestion, ExamDraft } from '../../types';
 import { confirm, showAlert } from '../../utils/confirm';
+import { readPickedFileBase64 } from '../../utils/fileBase64';
+import { formatBytes } from '../../utils/media';
 
-type Props = NativeStackScreenProps<AdminStackParamList, 'ExamImport'>;
+type Props = NativeStackScreenProps<TeacherStackParamList, 'ExamImport'>;
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const ACCEPTED_TYPES = [
@@ -31,7 +33,23 @@ const ACCEPTED_TYPES = [
   'image/png',
   'text/plain',
 ];
-const LETTERS = ['A', 'B', 'C', 'D'];
+const MAX_QUESTIONS = 50;
+
+/** Câu hỏi trống để giáo viên tự soạn. */
+function emptyQuestion(): DraftQuestion {
+  return { content: '', choices: ['', '', '', ''], correctIndex: 0, explanation: '' };
+}
+
+/** Kiểm tra trước khi gửi (backend vẫn kiểm tra lại): trả về câu báo lỗi đầu tiên, hoặc null. */
+function firstProblem(questions: DraftQuestion[]): string | null {
+  for (let i = 0; i < questions.length; i++) {
+    const q = questions[i];
+    if (!q.content.trim()) return `Câu ${i + 1}: chưa có nội dung.`;
+    if (q.choices.length < 2) return `Câu ${i + 1}: cần ít nhất 2 lựa chọn.`;
+    if (q.choices.some((c) => !c.trim())) return `Câu ${i + 1}: còn lựa chọn để trống.`;
+  }
+  return null;
+}
 
 /** Hạn nộp mặc định: 7 ngày sau, dạng dd/MM như dữ liệu đề giao có sẵn. */
 function defaultDeadline(): string {
@@ -39,25 +57,12 @@ function defaultDeadline(): string {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function formatSize(bytes?: number): string {
-  if (!bytes) return '';
-  return bytes >= 1024 * 1024
-    ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
-    : `${Math.ceil(bytes / 1024)} KB`;
-}
-
-/** Đọc file đã chọn thành base64: web dùng FileReader của DocumentPicker, điện thoại dùng expo-file-system. */
-async function readBase64(asset: DocumentPicker.DocumentPickerAsset): Promise<string> {
-  if (Platform.OS === 'web') {
-    if (!asset.base64) throw new Error('Trình duyệt không đọc được file này.');
-    return asset.base64.replace(/^data:[^,]*,/, '');
-  }
-  return new FsFile(asset.uri).base64();
-}
-
 /**
- * Giáo viên tải file đề (PDF / Word / ảnh chụp) → Gemini tách thành câu hỏi trắc nghiệm
- * → giáo viên xem lại, sửa đáp án → "Tạo bài kiểm tra" lưu vào MariaDB và giao cho học sinh.
+ * Soạn bài kiểm tra cho học sinh, theo 2 cách:
+ * - tải file đề (PDF / Word / ảnh chụp) → Gemini tách thành câu hỏi trắc nghiệm, hoặc
+ * - soạn thủ công từ đầu.
+ * Sau đó giáo viên sửa câu hỏi / lựa chọn / đáp án, gắn ẢNH hoặc AUDIO cho từng câu
+ * → "Tạo bài kiểm tra" lưu vào MariaDB và giao cho học sinh.
  */
 export default function ExamImportScreen({ navigation }: Props) {
   const { data: rounds } = useGetRoundsQuery();
@@ -101,7 +106,7 @@ export default function ExamImportScreen({ navigation }: Props) {
     setReadError(null);
     let dataBase64: string;
     try {
-      dataBase64 = await readBase64(file);
+      dataBase64 = await readPickedFileBase64(file);
     } catch (e) {
       setReadError(e instanceof Error ? e.message : 'Không đọc được file.');
       return;
@@ -127,6 +132,18 @@ export default function ExamImportScreen({ navigation }: Props) {
         : d,
     );
   };
+
+  /** Soạn đề không cần file: bắt đầu với 1 câu trống. */
+  const startManual = () => {
+    setFile(null);
+    setReadError(null);
+    importState.reset();
+    setDraft({ title: '', questions: [emptyQuestion()], warnings: [] });
+    setTitle('');
+  };
+
+  const addQuestion = () =>
+    setDraft((d) => (d ? { ...d, questions: [...d.questions, emptyQuestion()] } : d));
 
   const removeQuestion = async (index: number) => {
     const ok = await confirm('Xoá câu hỏi?', `Bỏ câu ${index + 1} khỏi đề này.`, {
@@ -158,6 +175,11 @@ export default function ExamImportScreen({ navigation }: Props) {
       void showAlert('Thời gian chưa đúng', 'Thời gian làm bài từ 1 đến 180 phút.');
       return;
     }
+    const problem = firstProblem(draft.questions);
+    if (problem) {
+      void showAlert('Đề chưa xong', problem);
+      return;
+    }
     const unchecked = draft.questions.filter((q) => q.answerFromDocument === false).length;
     if (unchecked > 0) {
       const ok = await confirm(
@@ -172,12 +194,16 @@ export default function ExamImportScreen({ navigation }: Props) {
       title: title.trim(),
       durationMinutes: minutes,
       deadline: deadline.trim(),
-      questions: draft.questions.map(({ content, choices, correctIndex, explanation }) => ({
-        content,
-        choices,
-        correctIndex,
-        explanation,
-      })),
+      questions: draft.questions.map(
+        ({ content, choices, correctIndex, explanation, imageUrl, audioUrl }) => ({
+          content: content.trim(),
+          choices: choices.map((c) => c.trim()),
+          correctIndex,
+          explanation: explanation.trim(),
+          imageUrl: imageUrl ?? null,
+          audioUrl: audioUrl ?? null,
+        }),
+      ),
     });
     if ('data' in result && result.data) {
       const created = result.data;
@@ -186,7 +212,8 @@ export default function ExamImportScreen({ navigation }: Props) {
         `"${created.title}" (${created.questionCount} câu, ${created.durationMinutes} phút, hạn ${created.deadline}) đã được giao. Học sinh thấy đề ở mục "Đề kiểm tra giáo viên giao" trên trang chủ.`,
       );
       resetAll();
-      navigation.replace('ExamList'); // Back từ danh sách về thẳng Dashboard
+      // Mở luôn chi tiết đề vừa tạo (Back từ đó về thẳng các tab)
+      navigation.replace('ExamDetail', { examId: created.examId, title: created.title });
     }
   };
 
@@ -239,7 +266,7 @@ export default function ExamImportScreen({ navigation }: Props) {
             <Text style={styles.fileName} numberOfLines={1}>
               {file.name}
             </Text>
-            <Text style={styles.hint}>{formatSize(file.size)}</Text>
+            <Text style={styles.hint}>{formatBytes(file.size)}</Text>
           </View>
         ) : null}
 
@@ -257,6 +284,15 @@ export default function ExamImportScreen({ navigation }: Props) {
           <Button title="Gemini đọc đề" onPress={readWithGemini} />
         ) : null}
 
+        {!draft && !importState.isLoading ? (
+          <Button
+            title="Hoặc soạn đề thủ công (không cần file)"
+            variant="ghost"
+            onPress={startManual}
+            disabled={createState.isLoading}
+          />
+        ) : null}
+
         {importError ? (
           <Text style={styles.error} accessibilityLiveRegion="polite">
             {importError}
@@ -270,13 +306,11 @@ export default function ExamImportScreen({ navigation }: Props) {
         <Animated.View entering={listEntering(0)} style={styles.draft}>
           <Text style={styles.stepTitle}>3. Xem lại và tạo bài kiểm tra</Text>
           <Text style={styles.hint}>
-            Đọc được {draft.questions.length} câu
-            {draft.provider === 'gemini'
-              ? ' bằng Gemini AI'
-              : draft.provider === 'mock'
-                ? ' (chế độ mock)'
-                : ''}
-            . Chạm vào lựa chọn để đổi đáp án đúng.
+            {draft.provider
+              ? `Đọc được ${draft.questions.length} câu${draft.provider === 'gemini' ? ' bằng Gemini AI' : ' (chế độ mock)'}. `
+              : 'Soạn đề thủ công. '}
+            Sửa nội dung, lựa chọn, đáp án đúng; có thể thêm ảnh (câu hình) hoặc audio (câu nghe)
+            cho từng câu.
           </Text>
 
           {draft.warnings.map((w) => (
@@ -310,63 +344,24 @@ export default function ExamImportScreen({ navigation }: Props) {
           </Card>
 
           {draft.questions.map((q, qi) => (
-            <Card key={qi}>
-              <View style={styles.qHeader}>
-                <Text style={styles.qNumber}>Câu {qi + 1}</Text>
-                {q.answerFromDocument === false ? (
-                  <View style={styles.aiBadge}>
-                    <Text style={styles.aiBadgeText}>Gemini tự giải — kiểm tra lại</Text>
-                  </View>
-                ) : null}
-                <View style={styles.flex} />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Xoá câu ${qi + 1}`}
-                  hitSlop={8}
-                  onPress={() => void removeQuestion(qi)}
-                >
-                  <Ionicons name="trash-outline" size={20} color={colors.danger} />
-                </Pressable>
-              </View>
-              <TextInput
-                style={styles.qContent}
-                value={q.content}
-                onChangeText={(t) => updateQuestion(qi, { content: t })}
-                multiline
-                maxLength={1000}
-                accessibilityLabel={`Nội dung câu ${qi + 1}`}
-              />
-              {q.choices.map((choice, ci) => {
-                const correct = ci === q.correctIndex;
-                return (
-                  <Pressable
-                    key={ci}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: correct }}
-                    accessibilityLabel={`Đáp án ${LETTERS[ci]}: ${choice}`}
-                    onPress={() =>
-                      updateQuestion(qi, {
-                        correctIndex: ci,
-                        answerFromDocument: true,
-                      })
-                    }
-                    style={[styles.choice, correct && styles.choiceCorrect]}
-                  >
-                    <View style={[styles.letter, correct && styles.letterCorrect]}>
-                      <Text style={[styles.letterText, correct && styles.letterTextCorrect]}>
-                        {LETTERS[ci]}
-                      </Text>
-                    </View>
-                    <Text style={styles.choiceText}>{choice}</Text>
-                    {correct ? (
-                      <Ionicons name="checkmark-circle" size={20} color={colors.success} />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-              {q.explanation ? <Text style={styles.explanation}>💡 {q.explanation}</Text> : null}
-            </Card>
+            <DraftQuestionCard
+              key={qi}
+              question={q}
+              index={qi}
+              onChange={(patch) => updateQuestion(qi, patch)}
+              onRemove={() => void removeQuestion(qi)}
+              disabled={createState.isLoading}
+            />
           ))}
+
+          {draft.questions.length < MAX_QUESTIONS ? (
+            <Button
+              title="+ Thêm câu hỏi"
+              variant="secondary"
+              onPress={addQuestion}
+              disabled={createState.isLoading}
+            />
+          ) : null}
 
           {createError ? <Text style={styles.error}>{createError}</Text> : null}
           <Button
@@ -376,7 +371,7 @@ export default function ExamImportScreen({ navigation }: Props) {
             disabled={draft.questions.length === 0 || selectedRoundId == null}
           />
           <Button
-            title="Huỷ, chọn file khác"
+            title="Huỷ, làm lại từ đầu"
             variant="ghost"
             onPress={resetAll}
             disabled={createState.isLoading}
@@ -487,82 +482,5 @@ const styles = StyleSheet.create({
   },
   flex: {
     flex: 1,
-  },
-  qHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  qNumber: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  aiBadge: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    backgroundColor: '#FFEDD5',
-  },
-  aiBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#C2410C',
-  },
-  qContent: {
-    fontSize: 15,
-    color: colors.text,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: spacing.sm,
-    minHeight: 44,
-    textAlignVertical: 'top',
-  },
-  choice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    minHeight: 44,
-  },
-  choiceCorrect: {
-    borderColor: colors.success,
-    backgroundColor: colors.successLight,
-  },
-  letter: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  letterCorrect: {
-    backgroundColor: colors.success,
-    borderColor: colors.success,
-  },
-  letterText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textMuted,
-  },
-  letterTextCorrect: {
-    color: colors.white,
-  },
-  choiceText: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.text,
-  },
-  explanation: {
-    fontSize: 13,
-    color: colors.textMuted,
-    lineHeight: 19,
   },
 });

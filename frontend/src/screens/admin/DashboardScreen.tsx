@@ -1,133 +1,124 @@
+import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { StyleSheet } from 'react-native';
-import { Text, XStack } from 'tamagui';
+import { StyleSheet, Text, View } from 'react-native';
 import Button from '../../components/Button';
-import Card from '../../components/Card';
-import EmojiBadge from '../../components/EmojiBadge';
-import { Animated, listEntering } from '../../components/motion';
-import Screen from '../../components/Screen';
+import {
+  EmptyState,
+  ErrorBlock,
+  LoadingBlock,
+  Page,
+  Row,
+  RowGroup,
+  ScoreBadge,
+  SectionHeader,
+  StatGrid,
+  StatTile,
+  formatDateTime,
+  scoreTone,
+  teacherStyles,
+} from '../../components/teacher/ui';
 import { useAuth } from '../../hooks/useAuth';
-import type { AdminStackParamList } from '../../navigation/types';
-import { queryErrorMessage, useGetQuestionsQuery, useGetRoundsQuery } from '../../store/api';
-import { colors, spacing, typography } from '../../theme';
+import type { TeacherStackParamList, TeacherTabParamList } from '../../navigation/types';
+import { queryErrorMessage, useGetTeacherOverviewQuery } from '../../store/api';
+import { spacing } from '../../theme';
 
-type Props = NativeStackScreenProps<AdminStackParamList, 'Dashboard'>;
+type Props = CompositeScreenProps<
+  BottomTabScreenProps<TeacherTabParamList, 'Overview'>,
+  NativeStackScreenProps<TeacherStackParamList>
+>;
 
+function todayLabel(): string {
+  const d = new Date();
+  const days = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+  return `${days[d.getDay()]}, ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+}
+
+/** Tổng quan cho giáo viên: vài con số chính + bài nộp gần đây + nút soạn đề. */
 export default function DashboardScreen({ navigation }: Props) {
-  const { user, logout } = useAuth();
-  // Dùng chung cache với QuestionList/ExamList: vào màn con không phải tải lại.
-  const questionsQuery = useGetQuestionsQuery();
-  const roundsQuery = useGetRoundsQuery();
-
-  const stats =
-    questionsQuery.data && roundsQuery.data
-      ? {
-          questions: questionsQuery.data.length,
-          rounds: roundsQuery.data.length,
-          openRounds: roundsQuery.data.filter((r) => r.isOpen).length,
-        }
-      : null;
-  const error = queryErrorMessage(questionsQuery.error) ?? queryErrorMessage(roundsQuery.error);
+  const { user } = useAuth();
+  const { data, error, isLoading, isFetching, refetch } = useGetTeacherOverviewQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
 
   return (
-    <Screen scroll contentStyle={styles.content}>
-      <Text
-        fontSize={typography.heading.fontSize}
-        fontWeight={typography.heading.fontWeight}
-        color={colors.text}
-      >
-        Xin chào, {user?.fullName} ({user?.role === 'TEACHER' ? 'Giáo viên' : 'Quản trị viên'})
-      </Text>
-
-      <Animated.View entering={listEntering(0)}>
-        <XStack gap={spacing.sm}>
-          <Card style={styles.stat}>
-            <EmojiBadge name="redQuestionMark" tone="rose" size={48} />
-            <Text
-              fontSize={typography.title.fontSize}
-              fontWeight={typography.title.fontWeight}
-              color={colors.primary}
-            >
-              {stats?.questions ?? '–'}
-            </Text>
-            <Text
-              fontSize={typography.caption.fontSize}
-              fontWeight={typography.caption.fontWeight}
-              color={colors.textMuted}
-            >
-              Câu hỏi
-            </Text>
-          </Card>
-          <Card style={styles.stat}>
-            <EmojiBadge name="clipboard" tone="sky" size={48} />
-            <Text
-              fontSize={typography.title.fontSize}
-              fontWeight={typography.title.fontWeight}
-              color={colors.primary}
-            >
-              {stats?.rounds ?? '–'}
-            </Text>
-            <Text
-              fontSize={typography.caption.fontSize}
-              fontWeight={typography.caption.fontWeight}
-              color={colors.textMuted}
-            >
-              Vòng thi
-            </Text>
-          </Card>
-          <Card style={styles.stat}>
-            <EmojiBadge name="hourglass" tone="mint" size={48} />
-            <Text
-              fontSize={typography.title.fontSize}
-              fontWeight={typography.title.fontWeight}
-              color={colors.primary}
-            >
-              {stats?.openRounds ?? '–'}
-            </Text>
-            <Text
-              fontSize={typography.caption.fontSize}
-              fontWeight={typography.caption.fontWeight}
-              color={colors.textMuted}
-            >
-              Đang mở
-            </Text>
-          </Card>
-        </XStack>
-      </Animated.View>
-      {error ? (
-        <Text
-          fontSize={typography.body.fontSize}
-          fontWeight={typography.body.fontWeight}
-          color={colors.danger}
-        >
-          {error}
+    <Page onRefresh={refetch} refreshing={isFetching && !isLoading}>
+      <View style={styles.hello}>
+        <Text style={teacherStyles.title}>Xin chào, {user?.fullName}</Text>
+        <Text style={teacherStyles.muted}>
+          {user?.role === 'ADMIN' ? 'Quản trị viên' : 'Giáo viên'} · {todayLabel()}
         </Text>
+      </View>
+
+      <Button title="Soạn đề mới" onPress={() => navigation.navigate('ExamImport')} />
+
+      {isLoading ? <LoadingBlock /> : null}
+      {error ? (
+        <ErrorBlock
+          message={queryErrorMessage(error) ?? 'Không tải được số liệu.'}
+          onRetry={refetch}
+        />
       ) : null}
 
-      <Animated.View entering={listEntering(1)}>
-        <Button title="Quản lý câu hỏi" onPress={() => navigation.navigate('QuestionList')} />
-      </Animated.View>
-      <Animated.View entering={listEntering(2)}>
-        <Button title="Quản lý đề thi" onPress={() => navigation.navigate('ExamList')} />
-      </Animated.View>
-      <Animated.View entering={listEntering(3)}>
-        <Button title="Tải đề lên (Gemini AI)" onPress={() => navigation.navigate('ExamImport')} />
-      </Animated.View>
-      <Animated.View entering={listEntering(4)}>
-        <Button title="Đăng xuất" variant="secondary" onPress={logout} />
-      </Animated.View>
-    </Screen>
+      {data ? (
+        <>
+          <StatGrid>
+            <StatTile label="Học sinh" value={data.studentCount} />
+            <StatTile
+              label="Đề giáo viên giao"
+              value={data.teacherExamCount}
+              hint={`${data.examCount} đề tất cả`}
+            />
+            <StatTile label="Bài đã nộp" value={data.submissionCount} />
+            <StatTile
+              label="Điểm trung bình"
+              value={data.averageScore ?? '–'}
+              hint="thang 100"
+              tone={scoreTone(data.averageScore)}
+            />
+          </StatGrid>
+
+          <SectionHeader
+            title="Bài nộp gần đây"
+            action={{ label: 'Xem đề thi', onPress: () => navigation.navigate('Exams') }}
+          />
+          {data.recentSubmissions.length === 0 ? (
+            <EmptyState
+              icon="document-outline"
+              title="Chưa có bài nộp nào"
+              message="Khi học sinh nộp bài, kết quả sẽ hiện ở đây."
+            />
+          ) : (
+            <RowGroup>
+              {data.recentSubmissions.map((s) => (
+                <Row
+                  key={s.attemptId}
+                  title={s.studentName}
+                  subtitle={`${s.examTitle ?? ''}${s.className ? ` · ${s.className}` : ''} · ${formatDateTime(s.submittedAt)}`}
+                  trailing={<ScoreBadge score={s.score} />}
+                  onPress={
+                    s.examId != null
+                      ? () =>
+                          navigation.navigate('ExamDetail', {
+                            examId: s.examId!,
+                            title: s.examTitle,
+                          })
+                      : undefined
+                  }
+                  accessibilityLabel={`${s.studentName}, ${s.examTitle}, ${s.score} điểm`}
+                />
+              ))}
+            </RowGroup>
+          )}
+        </>
+      ) : null}
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {
-    maxWidth: 860,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  stat: {
-    flex: 1,
-    alignItems: 'center',
+  hello: {
+    gap: 2,
+    marginBottom: spacing.xs,
   },
 });

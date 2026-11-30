@@ -51,12 +51,14 @@ public class RoundResource {
     public Response startAttempt(
             @PathParam("roundId") int roundId,
             @QueryParam("examId") Integer examId,
+            @QueryParam("mode") String mode,
             @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader
     ) {
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        UserDto user = InMemoryStore.findUserById(userId != null ? userId : 1);
+        UserDto user = InMemoryStore.findUserById(JwtUtil.requireUserId(authHeader));
         if (user == null) {
-            user = InMemoryStore.findUserById(1);
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(ApiResponse.error("Tài khoản không còn tồn tại, vui lòng đăng nhập lại."))
+                    .build();
         }
 
         RoundDto round = InMemoryStore.findRoundById(roundId);
@@ -65,13 +67,18 @@ public class RoundResource {
                     .entity(ApiResponse.error("Không tìm thấy vòng thi."))
                     .build();
         }
-        if (!round.getIsOpen() || "LOCKED".equalsIgnoreCase(round.getStatus())) {
+        // Kiểm tra theo tiến độ RIÊNG của học sinh (giống app), không theo cột status chung của bảng rounds.
+        // Trước đây dùng trạng thái chung nên có bài app cho làm nhưng tới lúc nộp lại bị báo "chưa mở".
+        String attemptMode = "practice".equalsIgnoreCase(mode) ? "practice" : "exam";
+        String denied = InMemoryStore.checkCanStartExam(user.getId(), round, examId, attemptMode);
+        if (denied != null) {
             return Response.status(Response.Status.BAD_REQUEST)
-                    .entity(ApiResponse.error("Vòng thi này chưa mở."))
+                    .entity(ApiResponse.error(denied))
                     .build();
         }
 
         AttemptDto attempt = InMemoryStore.createAttempt(user.getId(), round, examId);
+        attempt.setMode(attemptMode);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("id", attempt.getId());
@@ -81,6 +88,7 @@ public class RoundResource {
         payload.put("roundTitle", attempt.getRoundTitle());
         payload.put("examTitle", attempt.getExamTitle());
         payload.put("status", attempt.getStatus());
+        payload.put("mode", attemptMode);
         payload.put("startedAt", attempt.getStartedAt());
         payload.put("expiresAt", attempt.getExpiresAt());
         payload.put("questions", attempt.getQuestions());

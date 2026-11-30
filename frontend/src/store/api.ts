@@ -5,6 +5,7 @@ import { examService } from '../services/examService';
 import { toApiError } from '../services/http';
 import { questionService } from '../services/questionService';
 import { roundService } from '../services/roundService';
+import { teacherService } from '../services/teacherService';
 import type {
   AiExplainRequest,
   AiExplainResult,
@@ -12,12 +13,17 @@ import type {
   AttemptResult,
   CreateExamRequest,
   CreatedExam,
+  ExamDetail,
   ExamDraft,
   ExamImportRequest,
+  ExamSettingsUpdate,
   ExamSummary,
+  MediaUploadRequest,
   Question,
   Round,
   SubmitRequest,
+  TeacherOverview,
+  UploadedMedia,
 } from '../types';
 
 /** Lỗi lưu trong Redux phải là object thường (serializable), không phải instance ApiError. */
@@ -96,12 +102,55 @@ export const api = createApi({
       queryFn: (body) => run(() => examService.importFile(body)),
     }),
 
+    /** Tải ảnh / audio cho câu hỏi khi soạn đề → "media:<id>" để gắn vào câu. */
+    uploadMedia: build.mutation<UploadedMedia, MediaUploadRequest>({
+      queryFn: (body) => run(() => examService.uploadMedia(body)),
+    }),
+
     /** Lưu bản nháp thành bài kiểm tra → danh sách đề và câu hỏi tự tải lại. */
     createExam: build.mutation<CreatedExam, CreateExamRequest>({
       queryFn: (body) => run(() => examService.create(body)),
       invalidatesTags: [
         { type: 'Exam', id: 'LIST' },
         { type: 'Question', id: 'LIST' },
+      ],
+    }),
+
+    /** Giao diện giáo viên: số liệu tổng quan (tải lại khi tạo / xoá đề). */
+    getTeacherOverview: build.query<TeacherOverview, void>({
+      queryFn: () => run(teacherService.overview),
+      providesTags: [{ type: 'Exam', id: 'LIST' }],
+    }),
+
+    /** Chi tiết đề: câu hỏi + bảng điểm học sinh. */
+    getExamDetail: build.query<ExamDetail, number>({
+      queryFn: (examId) => run(() => teacherService.examDetail(examId)),
+      providesTags: (_r, _e, examId) => [{ type: 'Exam', id: examId }],
+    }),
+
+    /** Lưu cài đặt đề → chi tiết, danh sách đề và tổng quan tự tải lại. */
+    updateExamSettings: build.mutation<ExamDetail, { examId: number; body: ExamSettingsUpdate }>({
+      queryFn: ({ examId, body }) => run(() => teacherService.updateSettings(examId, body)),
+      invalidatesTags: (_r, _e, { examId }) => [
+        { type: 'Exam', id: 'LIST' },
+        { type: 'Exam', id: examId },
+      ],
+    }),
+
+    duplicateExam: build.mutation<{ examId: number }, number>({
+      queryFn: (examId) => run(() => teacherService.duplicate(examId)),
+      invalidatesTags: [
+        { type: 'Exam', id: 'LIST' },
+        { type: 'Question', id: 'LIST' },
+      ],
+    }),
+
+    /** Cho học sinh làm lại (xoá bài làm). */
+    resetAttempt: build.mutation<void, { examId: number; attemptId: number }>({
+      queryFn: ({ examId, attemptId }) => run(() => teacherService.resetAttempt(examId, attemptId)),
+      invalidatesTags: (_r, _e, { examId }) => [
+        { type: 'Exam', id: 'LIST' },
+        { type: 'Exam', id: examId },
       ],
     }),
 
@@ -124,8 +173,14 @@ export const {
   useExplainAnswerMutation,
   useGetExamsQuery,
   useImportExamFileMutation,
+  useUploadMediaMutation,
   useCreateExamMutation,
   useDeleteExamMutation,
+  useGetTeacherOverviewQuery,
+  useGetExamDetailQuery,
+  useUpdateExamSettingsMutation,
+  useDuplicateExamMutation,
+  useResetAttemptMutation,
 } = api;
 
 /** Lấy chuỗi lỗi hiển thị từ `error` của hook RTK Query. */

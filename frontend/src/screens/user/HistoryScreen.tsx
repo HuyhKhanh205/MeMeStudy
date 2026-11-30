@@ -119,7 +119,10 @@ export default function HistoryScreen() {
   // Tính điểm vòng = cộng từ 3 bài thi (thang điểm tối đa 300)
   for (const group of groupedRounds) {
     group.exams.sort((x, y) => x.examOrder - y.examOrder);
-    group.roundScore = group.exams.reduce((acc, curr) => acc + curr.score, 0);
+    // Chỉ cộng 3 bài của vòng (bỏ đề giáo viên giao — examOrder 0) và bài chưa công bố điểm
+    group.roundScore = group.exams
+      .filter((e) => e.examOrder > 0 && !e.scoreHidden)
+      .reduce((acc, curr) => acc + curr.score, 0);
   }
 
   const toggleExpand = (roundId: number) => {
@@ -139,6 +142,10 @@ export default function HistoryScreen() {
         correctCount: attempt.correctCount,
         totalQuestions: attempt.totalQuestions,
         submittedAt: attempt.submittedAt,
+        scoreHidden: attempt.scoreHidden,
+        reviewHidden: attempt.reviewHidden,
+        scoreAvailableAt: attempt.scoreAvailableAt,
+        reviewAvailableAt: attempt.reviewAvailableAt,
         review: attempt.review?.map((r) => ({
           questionId: r.questionId,
           correct: r.correct,
@@ -374,14 +381,16 @@ export default function HistoryScreen() {
                           <View style={styles.examDetail}>
                             <Text style={styles.examTitle}>{examAttempt.examTitle}</Text>
                             <Text style={styles.examMeta}>
-                              Đúng {examAttempt.correctCount}/{examAttempt.totalQuestions} câu ·{' '}
+                              {examAttempt.scoreHidden ? `${examAttempt.totalQuestions} câu` : `Đúng ${examAttempt.correctCount}/${examAttempt.totalQuestions} câu`} ·{' '}
                               {formatDateTime(examAttempt.submittedAt)}
                             </Text>
                           </View>
                         </View>
 
                         <View style={styles.examScoreTag}>
-                          <Text style={styles.examScoreValue}>{examAttempt.score}/100 đ</Text>
+                          <Text style={styles.examScoreValue}>
+                            {examAttempt.scoreHidden ? 'Chờ công bố' : `${examAttempt.score}/100 đ`}
+                          </Text>
                           <Ionicons name="chevron-forward" size={14} color="#1d4ed8" />
                         </View>
                       </Pressable>

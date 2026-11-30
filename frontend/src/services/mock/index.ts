@@ -26,6 +26,7 @@ import {
   mockRounds,
   saveRuntimeAttempt,
   studentInfo,
+  teacherAssignments,
   syncUserDataFromBackend,
   type ExamAttempt,
   type MockQuestionItem,
@@ -123,10 +124,7 @@ export const mockApi = {
     return account.user;
   },
 
-  async changePassword({
-    currentPassword,
-    newPassword,
-  }: ChangePasswordRequest): Promise<void> {
+  async changePassword({ currentPassword, newPassword }: ChangePasswordRequest): Promise<void> {
     await delay(150);
     const user = await currentUser();
     const account = mockAccounts.find((a) => a.user.id === user.id) ?? mockAccounts[0];
@@ -147,31 +145,48 @@ export const mockApi = {
    * Lỗi mạng/máy chủ được ném ra cho màn hình xử lý — KHÔNG lặng lẽ chuyển sang chấm cục bộ,
    * vì như vậy học sinh thấy điểm nhưng bài làm không được lưu vào database.
    */
-  async startAttempt(roundId: number, targetExamId?: number): Promise<Attempt> {
+  async startAttempt(
+    roundId: number,
+    targetExamId?: number,
+    mode: 'exam' | 'practice' = 'exam',
+  ): Promise<Attempt> {
     if (!config.useMock) {
-      const query = targetExamId != null ? `?examId=${targetExamId}` : '';
+      // Máy chủ kiểm tra theo chế độ: chính thức (giờ mở, số lần) hay ôn tập (đã được xem lại chưa)
+      const params = [
+        targetExamId != null ? `examId=${targetExamId}` : '',
+        mode === 'practice' ? 'mode=practice' : '',
+      ]
+        .filter(Boolean)
+        .join('&');
+      const query = params ? `?${params}` : '';
       return http.post<Attempt>(`/rounds/${roundId}/attempts${query}`);
     }
     await delay(200);
     const user = await currentUser();
     const round = mockRounds.find((r) => r.id === roundId);
     if (!round) throw new ApiError('Không tìm thấy vòng thi.', 404);
-    if (!round.isOpen || round.status === 'LOCKED') {
-      throw new ApiError('Vòng thi này chưa mở.', 400);
+    // Cùng quy tắc với backend (InMemoryStore.checkCanStartExam): đề giáo viên giao và bài đã làm
+    // (ôn lại) luôn được làm; còn lại thì vòng phải đang mở với tài khoản này.
+    const isAssigned =
+      targetExamId != null && teacherAssignments.some((a) => a.examId === targetExamId);
+    const doneBefore =
+      targetExamId != null && getRuntimeAttempts().some((a) => a.examId === targetExamId);
+    if (!isAssigned && !doneBefore && (!round.isOpen || round.status === 'LOCKED')) {
+      throw new ApiError(
+        'Vòng thi này chưa mở với tài khoản của bạn. Hãy hoàn thành vòng trước nhé!',
+        400,
+      );
     }
 
     // Xác định bài thi: nếu không chỉ định, lấy bài đầu tiên chưa làm hoặc bài 1
     const roundExams = mockExams.filter((e) => e.roundId === roundId);
-    let chosenExam = targetExamId
-      ? roundExams.find((e) => e.id === targetExamId)
-      : undefined;
+    let chosenExam = targetExamId ? roundExams.find((e) => e.id === targetExamId) : undefined;
 
     if (!chosenExam) {
       const attempts = getRuntimeAttempts();
       chosenExam =
-        roundExams.find(
-          (e) => !attempts.some((a) => a.roundId === roundId && a.examId === e.id)
-        ) ?? roundExams[0];
+        roundExams.find((e) => !attempts.some((a) => a.roundId === roundId && a.examId === e.id)) ??
+        roundExams[0];
     }
 
     // Lấy danh sách câu hỏi cho bài thi
@@ -209,7 +224,7 @@ export const mockApi = {
   async submitAttempt(
     attemptId: number,
     body: SubmitRequest,
-    meta?: { durationSeconds?: number; mode?: 'exam' | 'practice' }
+    meta?: { durationSeconds?: number; mode?: 'exam' | 'practice' },
   ): Promise<AttemptResult> {
     if (!config.useMock) {
       // Lỗi được ném ra để màn Làm bài báo lỗi và cho nộp lại (giữ nguyên đáp án đã chọn)
@@ -331,7 +346,8 @@ export const mockApi = {
     const q = mockQuestionsData.find((item) => item.id === questionId);
     if (!q) throw new ApiError('Không tìm thấy câu hỏi.', 404);
     const picked = q.choices.find((c) => c.id === selectedChoiceId)?.content;
-    const correct = q.choices.find((c) => c.id === q.correctChoiceId)?.content ?? q.options[q.correctIndex];
+    const correct =
+      q.choices.find((c) => c.id === q.correctChoiceId)?.content ?? q.options[q.correctIndex];
     const opening = picked
       ? `Bạn chọn "${picked}" nhưng đáp án đúng là "${correct}".`
       : `Bạn chưa chọn đáp án; đáp án đúng là "${correct}".`;

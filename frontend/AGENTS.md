@@ -27,7 +27,9 @@ Run lint and typecheck before declaring any task done.
 
 This app uses **React Navigation** (not Expo Router). All source code lives in `src/`:
 
-- `src/navigation/` — `RootNavigator` picks `AuthStack` / `UserTabs` / `AdminStack` by `user.role`; param list types in `types.ts`
+- `src/navigation/` — `RootNavigator` picks `AuthStack` / `UserTabs` / `TeacherNavigator` (ADMIN + TEACHER) by `user.role`; param list types in `types.ts`
+- Teacher UI is intentionally minimal (no emoji / game styling / motion): build it from `src/components/teacher/ui.tsx` (Page, StatTile, RowGroup/Row, Badge, ScoreBadge, Segmented, SearchBox, EmptyState, LoadingBlock, ErrorBlock), `form.tsx` (FormCard, ChoiceList, SwitchRow, Stepper, DateTimeField, StatusBadge) and `QuestionPreview.tsx`.
+- Exam settings are enforced by the backend. Student data carries policy fields (`status`, `openAt`, `closeAt`, `maxAttempts`, `attemptsUsed`, `shuffle*`, `allowPractice`) and results may come back with `scoreHidden` / `reviewHidden`; questions arrive without answers (`correctChoiceId === -1` after mapping) until review is allowed — never show answers, scores or review UI when those flags say so.
 - `src/screens/{auth,user,admin}/` — screen components
 - `src/components/` — reusable UI (Screen, Button, TextField, Card, LoadingView, ErrorView)
 - `src/theme/` — colors, spacing, typography. Style with `StyleSheet` + theme tokens (no NativeWind)
@@ -35,7 +37,8 @@ This app uses **React Navigation** (not Expo Router). All source code lives in `
 - `src/store/` — Redux Toolkit store + RTK Query (`api.ts`). Screens read server data through its hooks; endpoints wrap the services above (so axios + mock still apply). Cache is reset on logout.
 - `src/components/game/` + `src/theme/game.ts` — Figma "Style A – Game hoá" UI used by Exam/Result. Illustrations and colorful icons (tab bar, stars) are Microsoft Fluent Emoji 3D PNGs (MIT) in `assets/emoji/` via `src/components/Emoji.tsx`; UI icons are Ionicons. Every new graphic must be listed in `CREDITS.md`.
 - `src/components/motion.tsx` — shared Reanimated 4 effects (Float, Swim, Sway, RiseFade, PopIn, Bounce, Pulse, usePressScale, CountUp, listEntering). Reuse these for new screens; every effect must respect `useReducedMotion()`. If web throws "useAnimatedStyle was used without ... Babel plugin", restart with `npx expo start -c`.
-- `src/hooks/` (`useAuth` + `AuthProvider`, `useCountdown`), `src/types/`, `src/utils/` (`config.ts`, `tokenStorage.ts`)
+- Question media: images/audio are stored as `media:<id>` (backend `POST /media`, served at `GET /api/media/<id>`). Resolve with `utils/media.ts` (`resolveMediaUri`, legacy emoji names via `emojiNameOf`); play audio with `hooks/useAudioClip.ts` (expo-audio). Teacher exam editor card: `components/exam/DraftQuestionCard.tsx`.
+- `src/hooks/` (`useAuth` + `AuthProvider`, `useCountdown`, `useAudioClip`), `src/types/`, `src/utils/` (`config.ts`, `tokenStorage.ts`)
 
 ## Building with EAS
 

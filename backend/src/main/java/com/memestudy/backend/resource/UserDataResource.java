@@ -23,8 +23,7 @@ public class UserDataResource {
 
     @GET
     public Response getUserData(@HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        int targetUserId = userId != null ? userId : 1;
+        int targetUserId = JwtUtil.requireUserId(authHeader);
         return Response.ok(ApiResponse.ok(InMemoryStore.getUserBootstrapData(targetUserId))).build();
     }
 }

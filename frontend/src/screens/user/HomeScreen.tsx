@@ -78,14 +78,18 @@ export default function HomeScreen({ navigation }: Props) {
   const activeRounds = mockRounds.filter((r) => r.seasonId === activeSeason.id);
 
   // Đồng bộ trạng thái đề giáo viên giao với dữ liệu làm bài thực tế của user đang đăng nhập
+  // + cài đặt đề của giáo viên (giờ mở/đóng, số lần làm, đã công bố điểm chưa)
   const syncedAssignments: TeacherAssignment[] = teacherAssignments.map((item) => {
-    const foundAttempt = attempts.find(
-      (a) => a.roundId === item.roundId && a.examId === item.examId
+    const official = attempts.filter(
+      (a) => a.roundId === item.roundId && a.examId === item.examId && (a.mode ?? 'exam') !== 'practice'
     );
+    const foundAttempt = official[0];
     return {
       ...item,
       isCompleted: Boolean(foundAttempt),
       score: foundAttempt?.score,
+      scoreHidden: foundAttempt?.scoreHidden,
+      attemptsUsed: Math.max(item.attemptsUsed ?? 0, official.length),
     };
   });
 
@@ -135,6 +139,10 @@ export default function HomeScreen({ navigation }: Props) {
           correctCount: attempt.correctCount,
           totalQuestions: attempt.totalQuestions,
           submittedAt: attempt.submittedAt,
+          scoreHidden: attempt.scoreHidden,
+          reviewHidden: attempt.reviewHidden,
+          scoreAvailableAt: attempt.scoreAvailableAt,
+          reviewAvailableAt: attempt.reviewAvailableAt,
           review: attempt.review?.map((r) => ({
             questionId: r.questionId,
             correct: r.correct,

@@ -76,7 +76,23 @@ export interface SeasonRound extends Round {
   questionIds: number[];
 }
 
-export interface Exam {
+/** Cài đặt đề phía học sinh (máy chủ tính sẵn theo giáo viên cài + số lần học sinh đã làm). */
+export interface ExamPolicy {
+  status?: 'HIDDEN' | 'SCHEDULED' | 'OPEN' | 'CLOSED';
+  openAt?: string | null;
+  closeAt?: string | null;
+  maxAttempts?: number;
+  attemptsUsed?: number;
+  scoreVisible?: boolean;
+  reviewVisible?: boolean;
+  scoreAvailableAt?: string | null;
+  reviewAvailableAt?: string | null;
+  shuffleQuestions?: boolean;
+  shuffleChoices?: boolean;
+  allowPractice?: boolean;
+}
+
+export interface Exam extends ExamPolicy {
   id: number;
   roundId: number;
   prerequisiteExamId?: number | null;
@@ -116,6 +132,12 @@ export interface ExamAttempt {
   submittedAt: string;
   durationSeconds?: number;
   mode?: 'exam' | 'practice';
+  /** Giáo viên chưa cho xem điểm: score / correctCount là 0 giả, không hiển thị. */
+  scoreHidden?: boolean;
+  /** Có điểm nhưng chưa được xem lại đáp án / lời giải. */
+  reviewHidden?: boolean;
+  scoreAvailableAt?: string | null;
+  reviewAvailableAt?: string | null;
   review?: {
     questionId: number;
     choiceId: number | null;
@@ -133,7 +155,7 @@ export interface StudentInfo {
   streakDays: number;
 }
 
-export interface TeacherAssignment {
+export interface TeacherAssignment extends ExamPolicy {
   id: number;
   title: string;
   questionCount: number;
@@ -141,6 +163,8 @@ export interface TeacherAssignment {
   deadline: string;
   isCompleted: boolean;
   score?: number;
+  /** Bài đã nộp nhưng giáo viên chưa công bố điểm. */
+  scoreHidden?: boolean;
   examId: number;
   roundId: number;
 }
@@ -1025,6 +1049,11 @@ export function getRuntimeAttempts(): ExamAttempt[] {
   return runtimeAttempts.filter((a) => (a.userId ?? 1) === activeUserId);
 }
 
+/** Mọi bài làm của mọi học sinh (giao diện giáo viên ở chế độ mock). */
+export function getAllRuntimeAttempts(): ExamAttempt[] {
+  return [...runtimeAttempts];
+}
+
 export function saveRuntimeAttempt(newAttempt: ExamAttempt) {
   const attemptWithUser: ExamAttempt = {
     ...newAttempt,
@@ -1112,7 +1141,7 @@ export async function syncUserDataFromBackend(): Promise<void> {
       mockRounds.splice(0, mockRounds.length, ...mappedRounds);
     }
 
-    if (Array.isArray(data.exams) && data.exams.length > 0) {
+    if (Array.isArray(data.exams)) {
       const mappedExams: Exam[] = data.exams.map((ex: any) => ({
         id: ex.id,
         roundId: ex.roundId,
@@ -1121,6 +1150,18 @@ export async function syncUserDataFromBackend(): Promise<void> {
         questionCount: ex.questionCount ?? 10,
         durationMinutes: ex.durationMinutes ?? 15,
         questionIds: ex.questionIds ?? [],
+        status: ex.status,
+        openAt: ex.openAt ?? null,
+        closeAt: ex.closeAt ?? null,
+        maxAttempts: ex.maxAttempts ?? 1,
+        attemptsUsed: ex.attemptsUsed ?? 0,
+        scoreVisible: ex.scoreVisible ?? true,
+        reviewVisible: ex.reviewVisible ?? true,
+        scoreAvailableAt: ex.scoreAvailableAt ?? null,
+        reviewAvailableAt: ex.reviewAvailableAt ?? null,
+        shuffleQuestions: !!ex.shuffleQuestions,
+        shuffleChoices: !!ex.shuffleChoices,
+        allowPractice: ex.allowPractice ?? true,
       }));
       mockExams.splice(0, mockExams.length, ...mappedExams);
     }
@@ -1134,9 +1175,11 @@ export async function syncUserDataFromBackend(): Promise<void> {
           Array.isArray(q.options) && q.options.length > 0
             ? q.options
             : choices.map((c) => c.content);
-        const correctChoiceId = q.correctChoiceId ?? choices[0]?.id ?? 0;
+        // Máy chủ chỉ gửi đáp án khi học sinh đã nộp và giáo viên cho xem lại; chưa có thì để -1 (không đoán).
+        const answerHidden = q.correctChoiceId == null;
+        const correctChoiceId = answerHidden ? -1 : q.correctChoiceId;
         const foundIdx = choices.findIndex((c) => c.id === correctChoiceId);
-        const correctIndex = q.correctIndex ?? (foundIdx >= 0 ? foundIdx : 0);
+        const correctIndex = answerHidden ? -1 : (q.correctIndex ?? (foundIdx >= 0 ? foundIdx : 0));
 
         return {
           id: q.id,
@@ -1155,7 +1198,7 @@ export async function syncUserDataFromBackend(): Promise<void> {
       mockQuestionsData.splice(0, mockQuestionsData.length, ...mappedQuestions);
     }
 
-    if (Array.isArray(data.teacherAssignments) && data.teacherAssignments.length > 0) {
+    if (Array.isArray(data.teacherAssignments)) {
       teacherAssignments.splice(0, teacherAssignments.length, ...data.teacherAssignments);
     }
 
@@ -1175,6 +1218,10 @@ export async function syncUserDataFromBackend(): Promise<void> {
         submittedAt: a.submittedAt ?? new Date().toISOString(),
         durationSeconds: a.durationSeconds ?? 420,
         mode: a.mode ?? 'exam',
+        scoreHidden: !!a.scoreHidden,
+        reviewHidden: !!a.reviewHidden,
+        scoreAvailableAt: a.scoreAvailableAt ?? null,
+        reviewAvailableAt: a.reviewAvailableAt ?? null,
         review: a.review,
       }));
       // Cập nhật các attempt của user hiện tại

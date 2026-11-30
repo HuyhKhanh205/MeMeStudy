@@ -1,10 +1,14 @@
 package com.memestudy.backend.security;
 
 import com.memestudy.backend.config.AppConfig;
+import com.memestudy.backend.model.ApiResponse;
 import com.memestudy.backend.model.UserDto;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import javax.crypto.SecretKey;
@@ -63,6 +67,21 @@ public class JwtUtil {
                 .expiration(new Date(now + EXPIRATION_MS))
                 .signWith(KEY)
                 .compact();
+    }
+
+    /**
+     * userId của người gọi; thiếu / sai token → trả luôn 401 cho request (Jersey tự chuyển exception thành response).
+     * Dùng cho mọi API cần đăng nhập — KHÔNG được mặc định về một tài khoản nào khi không có token.
+     */
+    public static int requireUserId(String authHeader) {
+        Integer userId = parseUserIdFromHeader(authHeader);
+        if (userId == null) {
+            throw new WebApplicationException(Response.status(Response.Status.UNAUTHORIZED)
+                    .type(MediaType.APPLICATION_JSON)
+                    .entity(ApiResponse.error("Bạn cần đăng nhập (phiên đăng nhập không hợp lệ hoặc đã hết hạn)."))
+                    .build());
+        }
+        return userId;
     }
 
     /**

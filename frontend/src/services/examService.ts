@@ -5,6 +5,8 @@ import type {
   ExamDraft,
   ExamImportRequest,
   ExamSummary,
+  MediaUploadRequest,
+  UploadedMedia,
 } from '../types';
 import { config } from '../utils/config';
 import { http } from './http';
@@ -60,6 +62,24 @@ export const examService = {
     });
   },
 
+  /**
+   * Tải ảnh / audio cho một câu hỏi. Backend tự nhận dạng loại file theo nội dung (không tin đuôi file)
+   * và trả "media:<id>". Chế độ mock: giữ file dạng data URL ngay trong bộ nhớ.
+   */
+  async uploadMedia(body: MediaUploadRequest): Promise<UploadedMedia> {
+    if (!config.useMock) {
+      return http.post<UploadedMedia>('/media', body, { timeout: IMPORT_TIMEOUT_MS });
+    }
+    await delay(300);
+    const kind = body.mimeType.startsWith('audio/') ? 'AUDIO' : 'IMAGE';
+    return {
+      url: `data:${body.mimeType};base64,${body.dataBase64}`,
+      kind,
+      mimeType: body.mimeType,
+      size: Math.floor((body.dataBase64.length * 3) / 4),
+    };
+  },
+
   /** Lưu đề + giao cho học sinh (hiện ở mục "Đề kiểm tra giáo viên giao"). */
   async create(body: CreateExamRequest): Promise<CreatedExam> {
     if (!config.useMock) return http.post<CreatedExam>('/exams', body);
@@ -87,8 +107,10 @@ export const examService = {
       mockQuestionsData.push({
         id: questionId,
         examId,
-        type: 'TEXT',
+        type: q.audioUrl ? 'LISTENING' : q.imageUrl ? 'IMAGE' : 'TEXT',
         content: q.content,
+        audioUrl: q.audioUrl ?? undefined,
+        imageUrl: q.imageUrl ?? undefined,
         options: q.choices,
         correctIndex: q.correctIndex,
         explanation: q.explanation,

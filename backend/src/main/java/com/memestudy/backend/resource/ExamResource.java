@@ -9,11 +9,15 @@ import com.memestudy.backend.model.RoundDto;
 import com.memestudy.backend.model.UserDto;
 import com.memestudy.backend.security.JwtUtil;
 import com.memestudy.backend.store.InMemoryStore;
+import com.memestudy.backend.store.ExamSettingsStore;
+import com.memestudy.backend.store.MediaStore;
+import com.memestudy.backend.store.TeacherStore;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -180,11 +184,26 @@ public class ExamResource {
             String explanation = q.getExplanation() == null ? "" : q.getExplanation().trim();
             if (explanation.length() > 1000) explanation = explanation.substring(0, 1000);
 
+            // Ảnh / audio: chỉ nhận "media:<id>" đã tải lên qua POST /media và đúng loại file
+            String imageUrl;
+            String audioUrl;
+            try {
+                imageUrl = checkMediaRef(q.getImageUrl(), MediaStore.KIND_IMAGE);
+                audioUrl = checkMediaRef(q.getAudioUrl(), MediaStore.KIND_AUDIO);
+            } catch (IllegalArgumentException bad) {
+                return error(Response.Status.BAD_REQUEST, label + bad.getMessage());
+            } catch (java.sql.SQLException dbError) {
+                System.err.println("[MariaDB] checkMediaRef error: " + dbError.getMessage());
+                return error(Response.Status.INTERNAL_SERVER_ERROR, "Không kiểm tra được file đính kèm. Thử lại nhé.");
+            }
+
             DraftQuestion clean = new DraftQuestion();
             clean.setContent(content);
             clean.setChoices(choices);
             clean.setCorrectIndex(correct);
             clean.setExplanation(explanation);
+            clean.setImageUrl(imageUrl);
+            clean.setAudioUrl(audioUrl);
             questions.add(clean);
         }
 
@@ -198,6 +217,159 @@ public class ExamResource {
         } catch (Exception e) {
             System.err.println("[MariaDB] createTeacherExam error: " + e.getMessage());
             return error(Response.Status.INTERNAL_SERVER_ERROR, "Không lưu được đề vào database. Thử lại nhé.");
+        }
+    }
+
+    /** Chi tiết đề cho giáo viên: thông tin, câu hỏi (kèm đáp án, ảnh / audio) và bảng điểm học sinh. */
+    @GET
+    @Path("/{id}")
+    public Response examDetail(@PathParam("id") int id, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        try {
+            Map<String, Object> detail = TeacherStore.examDetail(id);
+            if (detail == null) return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
+            return Response.ok(ApiResponse.ok(detail)).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] examDetail error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không đọc được chi tiết đề.");
+        }
+    }
+
+    /**
+     * Lưu cài đặt đề: tên, thời gian làm bài, ẩn/hiện, lịch mở/đóng, số lần làm, xem điểm / xem lại, xáo trộn, ôn tập.
+     * Bài của vòng thi (exam_order > 0) luôn hiện, không lịch, 1 lần — vì đi theo tiến độ vòng.
+     */
+    @PUT
+    @Path("/{id}/settings")
+    public Response updateSettings(@PathParam("id") int id, SettingsRequest body,
+                                   @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        if (body == null) return error(Response.Status.BAD_REQUEST, "Thiếu dữ liệu cài đặt.");
+
+        Map<String, Object> exam = null;
+        try {
+            for (Map<String, Object> e : InMemoryStore.listExams()) {
+                if (((Integer) e.get("id")) == id) exam = e;
+            }
+        } catch (Exception e) {
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không đọc được đề.");
+        }
+        if (exam == null) return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
+        boolean teacherExam = ((Integer) exam.get("order")) == 0;
+
+        String title = body.getTitle() == null ? (String) exam.get("title") : body.getTitle().trim();
+        if (title.isEmpty()) return error(Response.Status.BAD_REQUEST, "Tên đề không được để trống.");
+        if (title.length() > 180) return error(Response.Status.BAD_REQUEST, "Tên đề tối đa 180 ký tự.");
+        int duration = body.getDurationMinutes() == null ? (Integer) exam.get("durationMinutes") : body.getDurationMinutes();
+        if (duration < 1 || duration > 180) return error(Response.Status.BAD_REQUEST, "Thời gian làm bài từ 1 đến 180 phút.");
+
+        Long openAt;
+        Long closeAt;
+        Long reviewAt;
+        try {
+            openAt = parseTime(body.getOpenAt());
+            closeAt = parseTime(body.getCloseAt());
+            reviewAt = parseTime(body.getReviewAt());
+        } catch (IllegalArgumentException bad) {
+            return error(Response.Status.BAD_REQUEST, "Thời điểm không hợp lệ.");
+        }
+        boolean visible = body.getVisible() == null || body.getVisible();
+        int maxAttempts = body.getMaxAttempts() == null ? 1 : body.getMaxAttempts();
+        if (!teacherExam) { // bài của vòng: chỉ chỉnh được thời gian, xem điểm / xem lại, xáo trộn, ôn tập
+            visible = true;
+            openAt = null;
+            closeAt = null;
+            maxAttempts = 1;
+        }
+        if (maxAttempts < 1 || maxAttempts > ExamSettingsStore.MAX_ATTEMPTS_LIMIT) {
+            return error(Response.Status.BAD_REQUEST, "Số lần làm từ 1 đến " + ExamSettingsStore.MAX_ATTEMPTS_LIMIT + ".");
+        }
+        if (openAt != null && closeAt != null && closeAt <= openAt) {
+            return error(Response.Status.BAD_REQUEST, "Thời điểm đóng đề phải sau thời điểm mở đề.");
+        }
+        String score = body.getScorePolicy() == null ? ExamSettingsStore.SCORE_IMMEDIATE : body.getScorePolicy();
+        String review = body.getReviewPolicy() == null ? ExamSettingsStore.REVIEW_IMMEDIATE : body.getReviewPolicy();
+        if (!ExamSettingsStore.SCORE_POLICIES.contains(score) || !ExamSettingsStore.REVIEW_POLICIES.contains(review)) {
+            return error(Response.Status.BAD_REQUEST, "Chính sách xem điểm / xem lại không hợp lệ.");
+        }
+        if ((ExamSettingsStore.SCORE_AFTER_CLOSE.equals(score) || ExamSettingsStore.REVIEW_AFTER_CLOSE.equals(review))
+                && closeAt == null) {
+            return error(Response.Status.BAD_REQUEST, "Chọn “sau khi đóng đề” thì cần đặt thời điểm đóng đề.");
+        }
+        if (ExamSettingsStore.REVIEW_AFTER_TIME.equals(review) && reviewAt == null) {
+            return error(Response.Status.BAD_REQUEST, "Hãy chọn thời điểm cho xem lại bài.");
+        }
+        if (ExamSettingsStore.SCORE_HIDDEN.equals(score) && !ExamSettingsStore.REVIEW_NEVER.equals(review)) {
+            return error(Response.Status.BAD_REQUEST, "Đã ẩn điểm thì không thể cho xem lại bài (xem lại sẽ lộ điểm).");
+        }
+        if (!ExamSettingsStore.REVIEW_AFTER_TIME.equals(review)) reviewAt = null;
+
+        ExamSettingsStore.Settings settings = new ExamSettingsStore.Settings(id, visible, openAt, closeAt, maxAttempts,
+                score, review, reviewAt,
+                Boolean.TRUE.equals(body.getShuffleQuestions()), Boolean.TRUE.equals(body.getShuffleChoices()),
+                body.getAllowPractice() == null || body.getAllowPractice());
+        try {
+            if (!TeacherStore.updateExam(id, title, duration, settings)) {
+                return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
+            }
+            return Response.ok(ApiResponse.ok(TeacherStore.examDetail(id))).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] updateSettings error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không lưu được cài đặt.");
+        }
+    }
+
+    /** Nhân bản đề → đề giáo viên mới, đang ẩn. */
+    @POST
+    @Path("/{id}/duplicate")
+    public Response duplicate(@PathParam("id") int id, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        try {
+            Integer newId = TeacherStore.duplicateExam(id, currentUser(authHeader).getId());
+            if (newId == null) return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
+            return Response.status(Response.Status.CREATED).entity(ApiResponse.ok(Map.of("examId", newId))).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] duplicate exam error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không nhân bản được đề.");
+        }
+    }
+
+    /** "Cho làm lại": xoá bài làm của một học sinh trong đề. */
+    @DELETE
+    @Path("/{id}/attempts/{attemptId}")
+    public Response resetAttempt(@PathParam("id") int id, @PathParam("attemptId") int attemptId,
+                                 @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        Response noDb = requireDatabase();
+        if (noDb != null) return noDb;
+        try {
+            if (!TeacherStore.deleteAttempt(id, attemptId)) {
+                return error(Response.Status.NOT_FOUND, "Không tìm thấy bài làm này trong đề.");
+            }
+            return Response.ok(ApiResponse.ok(Map.of("deleted", attemptId))).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] reset attempt error: " + e.getMessage());
+            return error(Response.Status.INTERNAL_SERVER_ERROR, "Không xoá được bài làm.");
+        }
+    }
+
+    /** null / rỗng → null; ISO-8601 (vd. 2026-12-01T01:00:00Z) → epoch ms. */
+    private static Long parseTime(String iso) {
+        if (iso == null || iso.isBlank()) return null;
+        try {
+            return java.time.Instant.parse(iso.trim()).toEpochMilli();
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException(e);
         }
     }
 
@@ -221,17 +393,29 @@ public class ExamResource {
 
     // ---------------------------------------------------------------- Helpers
 
+    /** null / rỗng → null; "media:<id>" đúng loại → giữ nguyên; còn lại → IllegalArgumentException kèm lý do. */
+    private static String checkMediaRef(String ref, String expectedKind) throws java.sql.SQLException {
+        if (ref == null || ref.isBlank()) return null;
+        Integer id = MediaStore.parseRef(ref);
+        String what = MediaStore.KIND_AUDIO.equals(expectedKind) ? "audio" : "ảnh";
+        if (id == null) throw new IllegalArgumentException(what + " đính kèm không hợp lệ.");
+        String kind = MediaStore.kindOf(id);
+        if (kind == null) throw new IllegalArgumentException("không tìm thấy " + what + " đã tải lên — hãy chọn lại file.");
+        if (!expectedKind.equals(kind)) throw new IllegalArgumentException("file đính kèm không phải " + what + ".");
+        return MediaStore.toRef(id);
+    }
+
     private static UserDto currentUser(String authHeader) {
         Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
         return userId == null ? null : InMemoryStore.findUserById(userId);
     }
 
-    /** null nếu là giáo viên / quản trị; ngược lại là Response 401/403. */
-    private static Response requireTeacher(String authHeader) {
+    /** null nếu là giáo viên / quản trị; ngược lại là Response 401/403. Dùng chung cho QuestionResource. */
+    static Response requireTeacher(String authHeader) {
         UserDto user = currentUser(authHeader);
         if (user == null) return error(Response.Status.UNAUTHORIZED, "Bạn cần đăng nhập.");
         if (!"TEACHER".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(user.getRole())) {
-            return error(Response.Status.FORBIDDEN, "Chỉ giáo viên hoặc quản trị mới quản lý được đề.");
+            return error(Response.Status.FORBIDDEN, "Chỉ giáo viên hoặc quản trị mới dùng được chức năng này.");
         }
         return null;
     }
@@ -244,5 +428,46 @@ public class ExamResource {
 
     private static Response error(Response.Status status, String message) {
         return Response.status(status).entity(ApiResponse.error(message)).build();
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public static class SettingsRequest {
+        private String title;
+        private Integer durationMinutes;
+        private Boolean visible;
+        private String openAt;
+        private String closeAt;
+        private Integer maxAttempts;
+        private String scorePolicy;
+        private String reviewPolicy;
+        private String reviewAt;
+        private Boolean shuffleQuestions;
+        private Boolean shuffleChoices;
+        private Boolean allowPractice;
+
+        public String getTitle() { return title; }
+        public void setTitle(String v) { title = v; }
+        public Integer getDurationMinutes() { return durationMinutes; }
+        public void setDurationMinutes(Integer v) { durationMinutes = v; }
+        public Boolean getVisible() { return visible; }
+        public void setVisible(Boolean v) { visible = v; }
+        public String getOpenAt() { return openAt; }
+        public void setOpenAt(String v) { openAt = v; }
+        public String getCloseAt() { return closeAt; }
+        public void setCloseAt(String v) { closeAt = v; }
+        public Integer getMaxAttempts() { return maxAttempts; }
+        public void setMaxAttempts(Integer v) { maxAttempts = v; }
+        public String getScorePolicy() { return scorePolicy; }
+        public void setScorePolicy(String v) { scorePolicy = v; }
+        public String getReviewPolicy() { return reviewPolicy; }
+        public void setReviewPolicy(String v) { reviewPolicy = v; }
+        public String getReviewAt() { return reviewAt; }
+        public void setReviewAt(String v) { reviewAt = v; }
+        public Boolean getShuffleQuestions() { return shuffleQuestions; }
+        public void setShuffleQuestions(Boolean v) { shuffleQuestions = v; }
+        public Boolean getShuffleChoices() { return shuffleChoices; }
+        public void setShuffleChoices(Boolean v) { shuffleChoices = v; }
+        public Boolean getAllowPractice() { return allowPractice; }
+        public void setAllowPractice(Boolean v) { allowPractice = v; }
     }
 }

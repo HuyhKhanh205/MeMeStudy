@@ -1,7 +1,7 @@
 # Rà soát chức năng chưa hoàn thiện & kế hoạch deploy — MeMeStudy
 
 > Ngày rà soát: 26/11/2026 · Nhánh `Khanh-AI-Gemini-TaiDe` (commit `b41e312`) · Người rà: Khánh (có AI hỗ trợ)
-> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2).
+> **Cập nhật 26/11: đã sửa L1–L5** (mục 2.1, có kết quả kiểm tra ở mục 2.2). **Đã có `Dockerfile` + `eas.json`** (mục 3.3, chạy thử ở mục 3.7). **Cập nhật 30/11: đã sửa nốt L6, L7 và dọn dẹp mục 2.4** (kết quả ở mục 2.5); **sửa thêm lỗ hổng phân quyền** (mục 2.6); **sửa lỗi nộp bài + thêm ảnh/audio cho câu hỏi** (mục 2.7); **giao diện giáo viên tối giản + bảng điểm học sinh** (mục 2.8); **cài đặt đề thi** (mục 2.9).
 > Đi kèm: [bao-cao-tien-do.md](bao-cao-tien-do.md) · [ke-hoach-tong-the.md](ke-hoach-tong-the.md) · [ai-basic.md](ai-basic.md)
 
 ## 1. Tóm tắt
@@ -10,7 +10,7 @@
 - **Các lỗi cần sửa trước khi deploy (L1–L5) đã sửa xong ngày 26/11**, gồm:
   - Bài làm có thể "nộp thành công" mà không được lưu.
   - Ai cũng giả được tài khoản giáo viên bằng `mock-token-N`.
-- **Chức năng còn dở**: Admin chưa thêm/sửa/xoá câu hỏi và vòng thi, chỉ có tải đề bằng Gemini; README đã cũ; lint còn 9 lỗi.
+- **Chức năng còn dở**: Admin chưa thêm/sửa/xoá câu hỏi và vòng thi, chỉ có tải đề bằng Gemini; README đã cũ. (Lint đã sạch từ 30/11.)
 - **Hướng deploy đề xuất**:
   - Backend Java (Docker) + MariaDB/MySQL trên một dịch vụ cloud có HTTPS.
   - App Android: APK qua **EAS Build**, có link tải.
@@ -30,8 +30,8 @@ Mức độ: 🔴 phải làm trước khi deploy/nộp · 🟠 nên làm · �
 | L3 ✅ | **Khoá ký JWT viết cứng** trong mã nguồn đã đưa lên GitHub, nên ai cũng tự ký được token hợp lệ. | 🔴 | `JwtUtil.SECRET` | Đọc từ biến môi trường `JWT_SECRET` (≥ 32 byte). Thiếu thì dùng khoá cũ **chỉ khi chạy ở máy** và in cảnh báo. Ở `APP_ENV=production`, thiếu hoặc quá ngắn thì backend không khởi động. |
 | L4 ✅ | **Mất DB thì âm thầm chuyển sang lưu trong RAM.** Trên server, sai cấu hình DB sẽ khiến dữ liệu mất mỗi lần khởi động lại mà không ai biết. | 🟠 | `DatabaseManager` (log "tự chuyển sang lưu dữ liệu trong bộ nhớ") | Biến `APP_ENV=production` trên server: không kết nối được DB thì dừng hẳn. Mất DB giữa chừng thì API trả 503 (`DatabaseRequiredFilter`) và tự kết nối lại sau ≤ 10 giây. `/api/health` trả trạng thái DB. |
 | L5 ✅ | Đường dẫn script SQL có ổ đĩa cứng của máy Thi (`E:/HK7/...`); trên server không tìm thấy file nên không tự tạo bảng. | 🟠 | `DatabaseManager.java:122-125` | Thêm biến `DB_INIT_SCRIPT`, bỏ đường dẫn tuyệt đối. Docker image copy `database/memestudy_mariadb.sql` vào đúng chỗ. **Thêm:** script có `CREATE DATABASE memestudy` / `USE memestudy`, nay được bỏ qua để luôn nạp vào đúng database trong `DB_URL`; kiểm tra bảng theo database hiện tại chứ không cố định tên `memestudy`. |
-| L6 | CORS mở `*` kèm `Allow-Credentials: true`. Trình duyệt không chấp nhận cặp này; hiện không lỗi vì app dùng header Bearer chứ không dùng cookie. | 🟢 | `filter/CorsFilter.java` | Bỏ `Allow-Credentials`, hoặc lấy danh sách origin từ `CORS_ORIGINS` (domain bản web). |
-| L7 | Lint: 9 lỗi + 17 cảnh báo (luật React Hooks). | 🟠 | `npx expo lint` | Sửa từng lỗi; khi thuyết trình code sẽ đỡ bị hỏi. |
+| L6 ✅ | CORS mở `*` kèm `Allow-Credentials: true`. Trình duyệt không chấp nhận cặp này; hiện không lỗi vì app dùng header Bearer chứ không dùng cookie. | 🟢 | `filter/CorsFilter.java` | Đã bỏ `Allow-Credentials`. Đặt `CORS_ORIGINS` thì chỉ các origin trong danh sách mới gọi được API từ trình duyệt; không đặt thì vẫn `*`. |
+| L7 ✅ | Lint: 9 lỗi + 17 cảnh báo (luật React Hooks). | 🟠 | `npx expo lint` | Đã sửa hết: **0 lỗi, 0 cảnh báo** (mục 2.5). |
 
 ### 2.2. Đã sửa L1–L5 (26/11/2026) — file thay đổi & kết quả kiểm tra
 
@@ -58,10 +58,10 @@ Kết quả kiểm tra (backend + MariaDB thật trên máy Khánh, app web ở 
   - Nộp lần nữa → máy chủ trả 409 → "Bài đã được nộp", về Trang chủ, điểm hiển thị đúng.
   - Nộp bình thường vẫn ra màn Kết quả.
   - Bài làm thử đã xoá khỏi DB sau khi test.
-- `npx tsc --noEmit` sạch; lint giữ nguyên 9 lỗi / 17 cảnh báo cũ, không có lỗi mới.
+- `npx tsc --noEmit` sạch; lint giữ nguyên 9 lỗi / 17 cảnh báo cũ, không có lỗi mới (đã sửa hết ngày 30/11, xem mục 2.5).
 
 Còn lưu ý:
-- Yêu cầu **đầu tiên** ngay sau khi DB rớt có thể vẫn trả dữ liệu từ RAM. Từ yêu cầu thứ hai, mọi API đều trả 503.
+- ~~Yêu cầu **đầu tiên** ngay sau khi DB rớt có thể vẫn trả dữ liệu từ RAM~~ — **đã sửa 30/11**: ở production, mọi truy vấn lỗi đều trả 503 ngay.
 - `ensureDefaultPasswords` đặt lại mật khẩu `123456` cho 3 tài khoản demo mỗi lần khởi động. Khi deploy, đó là tài khoản demo công khai: không lưu dữ liệu thật vào đó.
 - Script SQL và câu `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` là cú pháp **MariaDB**, nên khi deploy nên chọn **MariaDB** chứ không phải MySQL.
 
@@ -72,16 +72,218 @@ Còn lưu ý:
 | C1 | **Build & phân phối qua internet** (bắt buộc) | 🔴 | Chưa có gì | Xem mục 3. |
 | C2 | **Chạy trên thiết bị thật** (bắt buộc) | 🔴 | Mới chạy web | Chạy Expo Go trên điện thoại (cùng Wi-Fi, dùng IP LAN), sau đó cài APK từ EAS. Chụp ảnh/quay video: dọc, ngang, tablet nếu có. |
 | C3 | Admin thêm/sửa/xoá câu hỏi & vòng thi (FE-4) | 🟠 | Chỉ xem; tạo đề chỉ qua tải file bằng Gemini | Tận dụng trình sửa bản nháp của `ExamImportScreen`: thêm nút **"Soạn đề thủ công"** mở cùng màn với bản nháp rỗng (không gọi Gemini), và **"Sửa đề"** cho đề giáo viên (`PUT /exams/{id}`). Phần này đủ cho yêu cầu CRUD và tái dùng code có sẵn, không cần làm CRUD cho đề vòng thi gốc. |
-| C4 | Giáo viên xem kết quả học sinh làm đề mình giao | 🟢 | Dashboard chỉ có số câu hỏi/vòng | `GET /exams/{id}/results` (danh sách học sinh, điểm, thời gian) cùng một màn danh sách. |
+| C4 ✅ | Giáo viên xem kết quả học sinh làm đề mình giao | 🟢 | **Đã làm 30/11** (mục 2.8) | `GET /exams/{id}` (bảng điểm, câu hỏi) + màn Chi tiết đề; `GET /teacher/overview` cho màn Tổng quan. |
 | C5 | README | 🟠 | Vẫn mô tả Node/Express và `frontend/user`, `frontend/admin` | Viết lại: kiến trúc, cách chạy FE/BE/DB, biến môi trường, tài khoản demo, link APK/web, ảnh chụp. |
 
 ### 2.4. Dọn dẹp (🟢)
 
-- Thư mục `docs/` (bao gồm file này) **chưa được commit**: lần trước mới làm commit 1–4, còn bước 5 (`git add docs`) chưa chạy.
-- `backend/.idea/workspace.xml` đang được Git theo dõi. Đây là cấu hình IDE riêng từng máy: nên `git rm --cached` và thêm vào `.gitignore` (bàn với Thi trước).
-- `pom.xml` còn `hibernate-core`, `hibernate-validator`, `h2` nhưng code không dùng. Bỏ đi để image nhẹ và build nhanh hơn (kiểm tra lại bằng build).
-- `backend/tomcat.8080`, `tomcat.8090`: thư mục tạm của Tomcat, nên thêm `tomcat.*/` vào `.gitignore`.
+- ~~Thư mục `docs/` chưa được commit~~ ✅ đã commit (26/11).
+- `backend/.idea/workspace.xml` (cấu hình IDE riêng từng máy): ✅ đã thêm vào `backend/.gitignore` (30/11). Vì file đang được Git theo dõi nên còn phải chạy `git rm --cached backend/.idea/workspace.xml` một lần (file trên máy vẫn giữ nguyên). **Báo Thi trước.**
+- ✅ Bỏ `hibernate-core`, `hibernate-validator`, `expressly`, `h2` khỏi `pom.xml` (code không dùng) (30/11).
+- ✅ Thêm `tomcat.*/` vào `backend/.gitignore` (30/11).
 - Chưa có test tự động. Tối thiểu nên có một script smoke test API, xem mục 3.6.
+
+### 2.5. Đã sửa L6, L7 + dọn dẹp (30/11/2026)
+
+| Việc | File |
+| --- | --- |
+| L7: hết 9 lỗi lint (luật React Hooks / React Compiler):<br>• đọc/ghi `ref` trong lúc render → dùng `state` hoặc `useEffect`;<br>• gọi `setState` trong `useEffect` → chuyển vào sự kiện bấm;<br>• dùng `handleAutoSubmit` trước khi khai báo;<br>• gọi `Date.now()` khi render;<br>• gán `sharedValue.value` trong hook → dùng `.set()`.<br>Hết luôn 17 cảnh báo (import thừa, `exam` tạo lại mỗi lần render → `useMemo`, …). | `ExamScreen.tsx`, `components/motion.tsx`, `hooks/useCountdown.ts`, `App.tsx`, `HistoryScreen.tsx`, `ResultScreen.tsx`, `RoundListScreen.tsx`, `services/http.ts`, `services/mock/*.ts` |
+| L6: CORS theo `CORS_ORIGINS`, bỏ `Allow-Credentials`, thêm `Vary: Origin` và `Max-Age` | `backend/.../filter/CorsFilter.java` |
+| L4 (bổ sung): ở production, mọi truy vấn DB lỗi trong `InMemoryStore` trả **503** thay vì dùng dữ liệu RAM (12 chỗ) | `InMemoryStore.java`, `DatabaseManager.failIfProduction` |
+| Dọn thư viện không dùng; `.gitignore` | `backend/pom.xml`, `backend/.gitignore` |
+
+Kết quả kiểm tra:
+
+- **Lint:** 0 lỗi, 0 cảnh báo. `tsc` sạch, `expo-doctor` 21/21, `expo export --platform android` build được.
+- **Backend: 33/33 trường hợp đạt.**
+  - 20 trường hợp của bộ kiểm tra L1–L5.
+  - 6 trường hợp mất DB: nay trả 503 **ngay từ yêu cầu đầu tiên**.
+  - 7 trường hợp CORS: không đặt biến → `*`; đặt biến → chỉ origin trong danh sách được phép, origin lạ bị chặn; preflight OPTIONS đúng; app điện thoại (không gửi `Origin`) vẫn gọi được.
+- **Bộ thư viện giống trong Docker image** (`-DincludeScope=runtime`): còn 86 thư viện (~77 MB, trước là 103), chạy lại 20/20 trường hợp và AI giải thích (Gemini, 7 giây) đều đạt.
+  - **Chưa build lại image** vì lúc kiểm tra Docker Desktop đang tắt. Dockerfile không đổi, nên lần build tới image sẽ nhẹ hơn.
+- **App (web, chế độ mock):**
+  - chuyển câu bằng thanh bước, đếm số câu đã làm;
+  - audio tự dừng khi đổi câu;
+  - bấm "Quay lại" giữa bài hiện "Thoát bài thi?", bấm huỷ thì ở lại;
+  - đồng hồ đếm ngược chạy;
+  - nộp bài → màn Kết quả đếm điểm đúng (10/100 với 1 câu đúng);
+  - console không có lỗi.
+  - **Chưa thử:** hết giờ tự nộp (phải chờ 15 phút).
+
+### 2.6. Lỗ hổng quyền truy cập — tìm thấy và sửa 30/11/2026 (khi viết README)
+
+| Lỗi | Mức | Đã sửa |
+| --- | --- | --- |
+| `GET /questions` **không cần đăng nhập**, trả toàn bộ câu hỏi **kèm đáp án đúng** | 🔴 | Chỉ giáo viên / quản trị: không token → 401, học sinh → 403 (`QuestionResource`) |
+| 7 API **không có token thì coi là học sinh id 1**: `GET /attempts`, `GET /attempts/{id}/review`, `GET`/`PUT /auth/profile`, `PUT /auth/password`, `POST /rounds/{id}/attempts`, `GET /user-data`. Người lạ xem được bài làm và **sửa được hồ sơ** của học sinh này | 🔴 | Đều trả 401 khi thiếu hoặc sai token (`JwtUtil.requireUserId`) |
+| `POST /attempts/{id}/submit` không có token vẫn nộp được bài của người khác | 🔴 | Trả 401; người khác nộp hộ → 403 |
+
+Kết quả kiểm tra:
+
+- **20/20 trường hợp phân quyền đạt:**
+  - không token / token sai chữ ký → 401;
+  - học sinh có token dùng bình thường;
+  - giáo viên nộp hộ bài → 403;
+  - hồ sơ và mật khẩu của học sinh id 1 không bị đổi;
+  - database không đổi.
+- **Các bộ kiểm tra cũ vẫn đạt:** 20 + 6 + 7 trường hợp.
+- **App web với backend thật:**
+  - đăng nhập, Trang chủ, tải lại trang vẫn giữ phiên, xem kết quả, Lịch sử, AI giải thích đều bình thường;
+  - token mock cũ còn trong trình duyệt bị từ chối, app đưa về màn đăng nhập đúng như mong muốn.
+
+**Chưa sửa (hạn chế đã biết):** `GET /user-data` vẫn gửi đáp án đúng cho học sinh, vì app tự tính phần xem lại bài trên máy. Điểm vẫn do backend chấm. Muốn sửa triệt để cần đổi màn Làm bài / Kết quả sang lấy đáp án từ `/attempts/{id}/review` sau khi nộp.
+
+### 2.7. Lỗi "nộp bài không được" + ảnh / audio cho câu hỏi (30/11/2026)
+
+**Nguyên nhân lỗi nộp bài.** App chỉ tạo lượt thi trên máy chủ **lúc bấm nộp**, còn máy chủ kiểm tra vòng thi theo trạng thái **chung** trong bảng `rounds`, không theo tiến độ của từng học sinh như app. Vì vậy học sinh làm xong bài mới bị báo lỗi trong 3 trường hợp:
+
+| Trường hợp | Máy chủ trả về (trước khi sửa) |
+| --- | --- |
+| Ôn lại bài của đợt 2025–2026 (Lịch sử → Kết quả → Làm lại) | 404 "Không tìm thấy vòng thi" (`findRoundById` chỉ tìm trong đợt 2026–2027) |
+| Học sinh mới làm **đề giáo viên giao** ở vòng chưa mở với mình (nút ở Trang chủ không kiểm tra khoá) | 400 "Vòng thi này chưa mở" |
+| Vòng mở theo app nhưng bảng `rounds` ghi `LOCKED` / `is_open = 0` | 400 "Vòng thi này chưa mở" |
+
+**Đã sửa:**
+
+- **Cùng một quy tắc ở backend và app** (`InMemoryStore.checkCanStartExam`, `getRoundsForUser`, mock `startAttempt`):
+  - đề giáo viên giao: luôn làm được;
+  - bài đã làm: luôn ôn lại được, kể cả của đợt đã kết thúc;
+  - còn lại: theo tiến độ riêng của học sinh.
+- **`findRoundById` tìm ở mọi đợt.**
+- **Màn Làm bài tạo lượt thi ngay khi mở bài.** Bài không làm được thì báo luôn và quay lại, không đợi tới lúc nộp. Nộp mà máy chủ báo 404 (ví dụ backend vừa khởi động lại) thì tự tạo lượt mới và nộp lại một lần.
+
+**Ảnh / audio cho câu hỏi:**
+
+- **Lưu trữ:** bảng mới `question_media` (MEDIUMBLOB trong MariaDB, để file không mất khi container trên cloud khởi động lại). Database cũ tự được thêm bảng khi backend khởi động. Câu hỏi lưu `image_url` / `audio_url` dạng `media:<id>`.
+- **API:**
+  - `POST /media` (giáo viên): nhận dạng loại file theo **nội dung** (JPG/PNG/GIF/WEBP, MP3/M4A/AAC/WAV/OGG/WEBM), chặn file khác (ví dụ HTML giả làm ảnh), giới hạn ảnh 3 MB và audio 10 MB.
+  - `GET /media/{id}`: hỗ trợ `Range`, có `nosniff` và cache lâu dài.
+  - Tạo đề chỉ nhận `media:<id>` có thật và đúng loại; xoá đề thì xoá file theo.
+- **App:**
+  - Màn soạn đề (`ExamImportScreen` + `components/exam/DraftQuestionCard.tsx`): soạn thủ công không cần file, thêm câu, sửa từng lựa chọn (2–4), lời giải, thêm / đổi / bỏ ảnh (`expo-image-picker`, nén 0.6) và audio (`expo-document-picker`), nghe thử (`components/AudioPlayer.tsx`).
+  - Màn Làm bài: hiện ảnh thật (`expo-image`) và phát audio thật (`expo-audio`, hook `hooks/useAudioClip.ts`) kèm thanh tiến độ. Dữ liệu mẫu cũ vẫn dùng emoji và audio giả lập.
+  - Tiêu đề đề giáo viên giao hiện tên đề thay cho "Bài 0".
+- **Quyền app:** plugin `expo-audio` tắt ghi âm và phát nền; `expo-image-picker` tắt camera và micro. Bản Android chỉ xin `MODIFY_AUDIO_SETTINGS`, quyền đọc/ghi bộ nhớ và `INTERNET`.
+
+**Kết quả kiểm tra (backend thật + MariaDB):**
+
+- **Bảng kiểm tra từng bài:**
+  - vòng 1–2 và bài đợt cũ đã làm bắt đầu được;
+  - vòng 3 bị chặn kèm lý do.
+- **Học sinh mới (tài khoản tạm, đã xoá sau khi thử): 9/9 trường hợp đạt.**
+  - đề giáo viên giao làm được dù vòng đang khoá;
+  - vòng khoá và bài đợt cũ chưa làm bị chặn đúng.
+- **Media: 21/21 trường hợp đạt:**
+  - 401 / 403;
+  - nhận dạng WAV dù khai sai mime;
+  - HTML giả → 415, ảnh > 3 MB → 413;
+  - Range 206 / 416;
+  - chặn gắn media sai loại hoặc không tồn tại;
+  - loại câu LISTENING / IMAGE / TEXT đúng;
+  - xoá đề xoá luôn file.
+- **Các bộ kiểm tra cũ vẫn đạt:** 20 + 20 + 6 + 7 trường hợp.
+- **App web:**
+  - giáo viên soạn tay đề 2 câu: câu 1 có audio (nghe thử chạy), câu 2 có ảnh; bị chặn khi còn lựa chọn trống; tạo đề thành công;
+  - học sinh mở đề: lượt thi được tạo ngay khi mở; nghe audio thật (tải theo Range, 206); ảnh 320×200 hiển thị; nộp bài 100/100.
+  - Đề thử đã xoá, database về như cũ.
+- `tsc` / lint sạch, `expo-doctor` 21/21, `expo export --platform android` build được.
+- **Chưa thử:** trên điện thoại thật (chọn ảnh từ thư viện, phát audio qua loa), build lại Docker image (Docker Desktop đang tắt).
+
+### 2.8. Giao diện giáo viên tối giản (30/11/2026)
+
+**Điều hướng:** `navigation/TeacherNavigator.tsx` thay cho `AdminStack` cũ.
+- 4 tab dưới, icon Ionicons nét mảnh: **Tổng quan**, **Đề thi**, **Câu hỏi**, **Tài khoản**.
+- Màn **Soạn đề mới** và **Chi tiết đề** mở đè lên tab. Tạo đề xong thì mở thẳng chi tiết đề vừa tạo.
+
+**Phong cách:** khác hẳn giao diện "game" của học sinh.
+- Nền xám rất nhạt, khung trắng viền mảnh, một màu nhấn (indigo), không emoji / animation.
+- Điểm tô màu theo mức: ≥ 80 xanh, ≥ 50 vàng, còn lại đỏ.
+- Nội dung tối đa 960px, canh giữa: điện thoại xếp 2×2 ô số liệu, máy tính 4 ô một hàng.
+- Bộ component dùng chung ở `components/teacher/ui.tsx` (Page, StatTile, RowGroup / Row, Badge, ScoreBadge, Segmented, SearchBox, EmptyState…) và `components/teacher/QuestionPreview.tsx`.
+
+**Các màn:**
+- **Tổng quan:** lời chào, nút "Soạn đề mới", 4 số liệu, 8 bài nộp gần đây (chạm để mở đề).
+- **Đề thi:** lọc Đề giáo viên giao / Bài của vòng thi, tìm kiếm; mỗi đề hiện số câu, thời gian, hạn, số bài nộp và điểm trung bình.
+- **Chi tiết đề:**
+  - 4 số liệu; tab **Kết quả** (xếp hạng học sinh: điểm, số câu đúng, thời gian làm, lúc nộp) và tab **Câu hỏi** (ảnh, audio, đáp án đúng, lời giải);
+  - "Xoá đề này" dạng chữ đỏ nhỏ, có hộp xác nhận.
+- **Câu hỏi:** tìm theo nội dung / đáp án / tên đề, lọc Chữ / Hình / Nghe, chạm để mở đầy đủ.
+- **Tài khoản:** thông tin, đổi mật khẩu (kiểm tra độ dài và nhập lại), đăng xuất có xác nhận.
+
+**Backend:**
+- `GET /teacher/overview`, `GET /exams/{id}` (`TeacherStore`); `GET /exams` có thêm `submissionCount`, `averageScore`.
+- Chỉ tính bài làm chính thức của học sinh (bỏ lượt ôn tập, bỏ tài khoản giáo viên).
+- Các bài mẫu của vòng chưa có câu riêng: hiện đúng số câu học sinh thực sự làm (10) thay vì "0 câu".
+
+**Kiểm tra:**
+- **API:** đúng số liệu; học sinh → 403, không token → 401, đề không có → 404.
+- **Bộ kiểm tra cũ vẫn đạt:** 20 + 20 + 21 + 9 trường hợp.
+- **App web (backend thật), khổ 390px và 1280px:**
+  - duyệt đủ 4 tab, lọc và tìm đề / câu hỏi;
+  - chi tiết đề 9001: bảng điểm và 5 câu hỏi;
+  - đổi mật khẩu báo lỗi khi nhập lại không khớp (không đổi thật);
+  - đăng xuất: hộp xác nhận, bấm Hủy thì ở lại;
+  - soạn tay một đề thử → tự mở chi tiết đề → xoá đề (đề thử đã xoá; đề 9001 và bài làm của giáo viên không bị đụng tới).
+- `tsc` / lint sạch.
+- **Chưa thử:** trên điện thoại thật.
+
+### 2.9. Cài đặt đề thi — quản lý từ cơ bản đến nâng cao (30/11/2026)
+
+**Dữ liệu:** bảng mới `exam_settings` (database cũ tự được thêm bảng khi backend khởi động).
+- Đề không có dòng cài đặt dùng mặc định, giữ nguyên cách hoạt động cũ: luôn hiện, không giới hạn giờ, làm 1 lần, xem điểm và xem lại ngay, cho ôn tập.
+- Thời điểm lưu dạng epoch ms; nhãn hiển thị theo giờ Việt Nam.
+
+**Các cài đặt** (màn `ExamSettingsScreen`, API `PUT /exams/{id}/settings`):
+
+| Nhóm | Cài đặt |
+| --- | --- |
+| Cơ bản | Tên đề, thời gian làm bài (1–180 phút), ẩn / hiện với học sinh |
+| Lịch | Giờ mở đề, giờ đóng đề (hạn nộp; nhãn "Hạn …" ở trang chủ học sinh cập nhật theo) |
+| Kết quả | Xem điểm: ngay / sau khi đóng đề / không cho xem. Xem lại đáp án & lời giải: ngay / sau khi đóng đề / từ một thời điểm / không cho xem (không sớm hơn lúc được xem điểm) |
+| Nâng cao | Số lần làm tối đa 1–10 (chỉ tính bài chính thức), xáo trộn câu hỏi, xáo trộn đáp án, cho ôn tập sau khi nộp |
+| Thao tác | Ẩn / hiện nhanh, nhân bản đề (`POST /exams/{id}/duplicate`, bản sao ẩn, sao cả ảnh / audio), cho một học sinh làm lại (`DELETE /exams/{id}/attempts/{attemptId}`) |
+
+Bài của vòng thi chỉ chỉnh được thời gian, kết quả, xáo trộn và ôn tập; vẫn luôn hiện và mở theo tiến độ vòng.
+
+**Máy chủ áp dụng cho học sinh** (`StudentView`, `checkCanStartExam`):
+- **Bắt đầu bài chính thức:** đề phải đang hiện, trong giờ mở, chưa dùng hết số lần làm.
+- **Ôn tập:** giáo viên phải cho ôn tập và đã tới lúc xem lại bài; đề giáo viên giao phải làm chính thức trước.
+- **Chế độ làm bài** (chính thức / ôn tập) chốt lúc bắt đầu, không tin giá trị app gửi lúc nộp.
+- **Chưa tới lúc xem điểm:** kết quả trả về có `scoreHidden` và điểm bị che; điểm thật vẫn lưu, giáo viên vẫn thấy.
+- **Chưa tới lúc xem lại:** `reviewHidden`; `/attempts/{id}/review` và AI giải thích trả 403.
+- **`/user-data`:**
+  - đề ẩn bị bỏ khỏi danh sách đề giao;
+  - mỗi đề kèm trạng thái, giờ mở / đóng, số lần đã làm;
+  - **đáp án / lời giải chỉ gửi cho câu thuộc đề đã nộp và được xem lại.** Như vậy đã sửa luôn hạn chế cũ "đáp án nằm sẵn trong dữ liệu gửi về app".
+
+**App học sinh:**
+- **Thẻ đề giao:** "Hạn …", "x/y lần", "Mở lúc …" / "Đã đóng" (khoá nút), "Đã nộp · chờ công bố điểm", "Làm lần 2 →".
+- **Màn Làm bài:** xáo trộn câu và đáp án, chỉ chặn khi đã hết lượt làm.
+- **Màn Kết quả:** "Điểm sẽ được công bố lúc …", khoá phần xem lại kèm thời điểm mở.
+- **Lịch sử và Vòng thi:** hiện "Chờ công bố".
+- **Sửa thêm:**
+  - danh sách rỗng từ máy chủ giờ được áp dụng (trước đây app giữ danh sách cũ);
+  - điểm vòng ở Lịch sử không còn cộng đề giáo viên giao.
+
+**Kiểm tra:**
+- **Cài đặt đề: 46/46 trường hợp API đạt** (`settings_test.py`):
+  - kiểm tra dữ liệu, 403 với học sinh;
+  - ẩn đề, hẹn giờ mở, đổi thời gian;
+  - chưa nộp → không lộ đáp án; che điểm khi nộp, điểm thật vẫn trong DB, giáo viên thấy điểm;
+  - xem lại / AI giải thích → 403; ôn tập bị chặn trước giờ xem lại;
+  - lần 2 / lần 3 với giới hạn 2 lần; cho làm lại;
+  - đóng đề → học sinh thấy điểm và đáp án, không làm chính thức được nhưng ôn tập được;
+  - xem điểm ngay nhưng xem lại sau; tắt ôn tập;
+  - nhân bản (kể cả bài của vòng).
+- **Các bộ kiểm tra cũ vẫn đạt** (2 trường hợp đổi sang `mode=practice` vì luật mới: bài đã làm thì làm lại phải ở chế độ ôn tập).
+- **App web (backend thật, khổ 390px):**
+  - giáo viên chỉnh cài đặt (thời gian 15 phút, hạn +1 giờ, điểm và xem lại sau khi đóng, 2 lần, xáo câu); đoạn tóm tắt "Học sinh sẽ…" đúng; lưu xong Chi tiết đề hiện nhãn;
+  - học sinh thấy "15 phút · Hạn … · 0/2 lần", làm bài với đồng hồ 15 phút;
+  - Kết quả hiện "Điểm sẽ được công bố lúc …" và khoá xem lại; Trang chủ "1/2 lần · Đã nộp · chờ công bố điểm · Làm lần 2"; Lịch sử "Chờ công bố";
+  - giáo viên ẩn đề → thẻ biến mất khỏi Trang chủ.
+  - Đề thử đã xoá.
+- `tsc` / lint sạch, `expo export --platform android` build được.
+- **Chưa thử:** trên điện thoại thật; chế độ mock chỉ hỗ trợ một phần (nhân bản và cho làm lại cần backend).
 
 ## 3. Kế hoạch deploy
 
@@ -113,9 +315,10 @@ Trình duyệt (web) ┘                       │
 | Việc | File |
 | --- | --- |
 | ~~Sửa L1–L5 ở mục 2.1~~ ✅ Đã xong 26/11 | xem mục 2.2 |
-| Thêm `Dockerfile` (multi-stage). Bước build: `maven:3.9-eclipse-temurin-17` chạy `mvn compile dependency:copy-dependencies -DincludeScope=runtime`. Image chạy: `eclipse-temurin:17-jre` với `java -cp "classes:lib/*" com.memestudy.backend.TomcatServer`. Copy thêm `src/main/webapp` và `database/memestudy_mariadb.sql`. | `Dockerfile` ở gốc repo, kèm `.dockerignore` loại trừ `node_modules`, `target`, `*.local.properties` và `.env` |
-| `app.json`: thêm `android.package` (vd. `com.memestudy.app`) và `ios.bundleIdentifier` | `frontend/app.json` |
-| Tạo `eas.json`. Profile `preview`: `distribution: internal`, `android.buildType: apk`, `env.EXPO_PUBLIC_API_URL = https://<backend>/api`, `EXPO_PUBLIC_USE_MOCK=false`. Profile `production` nếu cần. Profile `demo-mock` (`USE_MOCK=true`) làm bản dự phòng không cần server. | `frontend/eas.json` |
+| ✅ `Dockerfile` (multi-stage): bước build dùng `maven:3.9-eclipse-temurin-17`; image chạy dùng `eclipse-temurin:17-jre`, user không phải root, có sẵn `APP_ENV=production` và `DB_INIT_SCRIPT`. `.dockerignore` loại trừ `frontend/`, `docs/`, `target/`, `.idea/`, `*.local.properties` và `.env`. | `Dockerfile`, `.dockerignore` ở gốc repo |
+| ✅ `app.json`: `android.package` và `ios.bundleIdentifier` = `com.memestudy.app` (đặt một lần, **đừng đổi** sau khi đã phát APK, vì đổi rồi điện thoại sẽ coi là app khác) | `frontend/app.json` |
+| ✅ `eas.json`. Profile `preview`: APK, `distribution: internal`, `autoIncrement` (EAS tự tăng `versionCode` để cài đè bản cũ), `EXPO_PUBLIC_USE_MOCK=false`. Profile `demo-mock` kế thừa `preview` nhưng `USE_MOCK=true` (bản dự phòng không cần server). **`EXPO_PUBLIC_API_URL` đang là địa chỉ giữ chỗ `https://doi-thanh-url-backend.invalid/api`: phải đổi thành URL backend thật trước khi build `preview`.** | `frontend/eas.json` |
+| ✅ Cài `expo-font` (thiếu, `expo-doctor` cảnh báo app có thể crash ngoài Expo Go) và cập nhật `expo` lên `~57.0.34`. `expo-doctor` đạt 21/21. | `frontend/package.json`, `app.json` (plugin `expo-font`) |
 | `expo-updates` để dùng EAS Update (`npx expo install expo-updates`, `eas update:configure`) | `frontend/` |
 
 ### 3.4. Biến môi trường trên server
@@ -125,13 +328,13 @@ Trình duyệt (web) ┘                       │
 | `PORT` | do dịch vụ cấp | `TomcatServer` đã đọc sẵn |
 | `DB_URL` | `jdbc:mariadb://<host>:<port>/memestudy?useUnicode=true&characterEncoding=UTF-8` | `DatabaseManager` đã đọc sẵn |
 | `DB_USER`, `DB_PASSWORD` | lấy từ DB của dịch vụ | **Chỉ** đặt ở dashboard, không ghi vào file trong repo |
-| `APP_ENV` | `production` | **Bắt buộc khi deploy**: đòi `JWT_SECRET`, đòi DB, chặn `mock-token` (L2–L4) |
+| `APP_ENV` | `production` | **Bắt buộc khi deploy**: đòi `JWT_SECRET`, đòi DB, chặn `mock-token` (L2–L4). Docker image **đã đặt sẵn** |
 | `JWT_SECRET` | chuỗi ngẫu nhiên ≥ 32 byte | L3. Tạo bằng `openssl rand -base64 48` hoặc trình tạo mật khẩu |
-| `DB_INIT_SCRIPT` | `/app/database/memestudy_mariadb.sql` | L5 |
+| `DB_INIT_SCRIPT` | `/app/database/memestudy_mariadb.sql` | L5. Docker image **đã đặt sẵn**, không cần khai báo |
 | `ALLOW_MOCK_TOKEN` | **không đặt** | Chỉ dùng ở máy khi cần test bằng `mock-token-N` |
 | `GOOGLE_API_KEY` | key Gemini | Đã hỗ trợ. Nên tạo **key riêng cho server**, đặt giới hạn quota |
 | `GEMINI_MODEL` | `gemini-3.6-flash` | Không bắt buộc |
-| `CORS_ORIGINS` | `https://<tên>.expo.app` | Mới (L6), không bắt buộc |
+| `CORS_ORIGINS` | `https://<tên>.expo.app` (nhiều domain thì cách nhau bằng dấu phẩy) | L6 ✅. Không đặt = cho mọi origin; đặt sau khi có domain bản web (bước 7) |
 
 ### 3.5. Các bước thực hiện
 
@@ -139,12 +342,12 @@ Trình duyệt (web) ┘                       │
 | --- | --- | --- | --- |
 | 0 | Commit `docs/`, merge PR `Khanh-AI-Gemini-TaiDe` vào `main` | GitHub | Khánh |
 | 1 | ~~Sửa L1–L5, test local~~ ✅ Đã xong 26/11; nhờ Thi đọc lại phần `ExamScreen` (Thi viết màn này) | — | Khánh |
-| 2 | Viết `Dockerfile`, build và chạy thử ở máy: `docker build -t memestudy-api .` rồi `docker run -p 8090:8080 --env-file <file env local> memestudy-api` | Docker Desktop đã có trên máy Khánh | Khánh |
-| 3 | Tạo project trên dịch vụ đã chọn: thêm DB, thêm service từ repo GitHub (Dockerfile), đặt biến ở 3.4, bật domain HTTPS | Dashboard dịch vụ | Khánh |
+| 2 | ~~Viết `Dockerfile`, build và chạy thử ở máy~~ ✅ Đã xong 26/11 (mục 3.7). Tự chạy lại: `docker build -t memestudy-api .` rồi `docker run -p 8090:8080 --env-file <file env, KHÔNG commit> memestudy-api` | Docker Desktop | Khánh |
+| 3 | Tạo project trên dịch vụ đã chọn:<br>• thêm **MariaDB** (không dùng MySQL, xem 2.2);<br>• thêm service từ repo GitHub (dịch vụ tự nhận `Dockerfile` ở gốc repo);<br>• đặt các biến ở 3.4: ghép `DB_URL` dạng `jdbc:mariadb://<host nội bộ>:<port>/<tên database>?useUnicode=true&characterEncoding=UTF-8` từ thông tin kết nối mà dịch vụ cung cấp;<br>• health check path: `/api/health`;<br>• bật domain HTTPS. | Dashboard dịch vụ | Khánh |
 | 4 | Kiểm tra server: `GET https://<backend>/api/health`, đăng nhập 2 vai trò, nộp 1 bài, AI giải thích, tải đề (mục 3.6) | Postman CLI / `curl` | Khánh |
-| 5 | EAS: `npx eas-cli@latest login`, `npx eas-cli@latest build:configure`, chỉnh `eas.json`, rồi `npx eas-cli@latest build -p android --profile preview` | `frontend/` | Khánh |
+| 5 | EAS (`eas.json` đã có, **không cần** `build:configure`):<br>① sửa `EXPO_PUBLIC_API_URL` trong `frontend/eas.json` thành `https://<domain backend>/api`;<br>② `npx eas-cli@latest login`;<br>③ `npx eas-cli@latest build -p android --profile preview`. Lần đầu CLI hỏi tạo project (tự ghi `extra.eas.projectId` vào `app.json`, nhớ commit) và tạo keystore Android: chọn để EAS tạo và giữ hộ;<br>④ build xong, EAS cho link + mã QR để tải APK. | `frontend/` | Khánh |
 | 6 | Cài APK lên **điện thoại thật** từ link EAS, chạy hết luồng, chụp ảnh/quay video (đáp ứng luôn yêu cầu C2) | — | Cả hai |
-| 7 | Bản web: `npx expo export --platform web` rồi `npx eas-cli@latest deploy --prod` (EAS Hosting). Sau đó đặt `CORS_ORIGINS` | `frontend/` | Thi |
+| 7 | Bản web: đặt `EXPO_PUBLIC_API_URL` / `EXPO_PUBLIC_USE_MOCK` giống profile `preview`, chạy `npx expo export --platform web --clear` rồi `npx eas-cli@latest deploy --prod` (EAS Hosting). **Phải có `--clear`**: nếu không, Metro dùng lại cache cũ và giữ URL cũ (đã gặp khi thử 26/11). | `frontend/` | Thi |
 | 8 | `npx expo install expo-updates` → `npx eas-cli@latest update:configure` → build lại APK một lần. Từ đó sửa JS chỉ cần `npx eas-cli@latest update --branch preview -m "..."` | `frontend/` | Khánh |
 | 9 | README: link APK (trang build EAS), link web, link backend `/api/health`, tài khoản demo, ảnh chụp | `README.md` | Cả hai |
 | 10 | Build thêm APK `demo-mock` làm bản dự phòng nếu server sập lúc chấm | `eas build --profile demo-mock` | Khánh |
@@ -161,7 +364,21 @@ Thứ tự gợi ý: bước 0–2 ngày 1; bước 3–5 ngày 2; bước 6–8
 6. Gọi API kèm `Authorization: Bearer mock-token-3` phải trả **401** (kiểm tra L2).
 7. Xoay ngang điện thoại; mở bản web trên máy tính.
 
-### 3.7. Rủi ro khi deploy
+### 3.7. Kết quả chạy thử Dockerfile + eas.json (26/11/2026)
+
+- **`docker build`**: thành công. Image gồm 103 thư viện, chạy bằng user `memestudy` (không phải root), không chứa file `*.local.properties` hay `.env`.
+  - Image khá nặng (~840 MB trên Docker Desktop) vì còn `hibernate`, `h2` không dùng tới. **Đã bỏ ngày 30/11** (mục 2.5): còn 86 thư viện.
+- **Chạy container như trên server**:
+  - Thiết lập: `APP_ENV=production`, database mới tinh và tài khoản DB không có quyền `CREATE DATABASE`, nối tới MariaDB của máy qua `host.docker.internal`.
+  - Thiếu `JWT_SECRET` → container dừng, log ghi rõ lý do.
+  - Đủ biến → `/api/health` báo `connected`; backend tự nạp script SQL, đăng nhập được cả 2 vai trò; `mock-token` bị trả 401; làm và nộp bài lưu vào DB.
+  - AI giải thích gọi Gemini từ trong container thành công (~24 giây; app chờ tối đa 45 giây).
+  - Đã xoá container, file biến môi trường, tài khoản và database thử; database `memestudy` thật không đổi.
+- **`eas.json`**: `eas config` cần đăng nhập Expo nên chưa chạy được. Thay vào đó đã `expo export --platform android` với đúng biến của `preview` và `demo-mock`: cả hai build được, bundle nhúng đúng URL (không còn `localhost:8080`).
+- **Chưa làm** (cần tài khoản của nhóm): build APK thật trên EAS, tạo project trên Railway/Render.
+- Trang gốc `/` của backend trả 404: Tomcat nhúng chỉ đăng ký `/api/*` (có từ trước, không ảnh hưởng app).
+
+### 3.8. Rủi ro khi deploy
 
 | Rủi ro | Cách xử lý |
 | --- | --- |

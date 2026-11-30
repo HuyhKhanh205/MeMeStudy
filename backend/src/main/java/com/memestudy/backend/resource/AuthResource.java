@@ -169,8 +169,7 @@ public class AuthResource {
     @GET
     @Path("/profile")
     public Response profile(@HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        UserDto user = InMemoryStore.findUserById(userId != null ? userId : 1);
+        UserDto user = InMemoryStore.findUserById(JwtUtil.requireUserId(authHeader));
         if (user == null) {
             return Response.status(Response.Status.UNAUTHORIZED)
                     .entity(ApiResponse.error("Phiên đăng nhập đã hết hạn."))
@@ -272,8 +271,7 @@ public class AuthResource {
                     .build();
         }
 
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        int targetUserId = userId != null ? userId : 1;
+        int targetUserId = JwtUtil.requireUserId(authHeader);
 
         UserDto updated = InMemoryStore.updateUserProfile(
                 targetUserId,
@@ -306,8 +304,7 @@ public class AuthResource {
                     .build();
         }
 
-        Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        int targetUserId = userId != null ? userId : 1;
+        int targetUserId = JwtUtil.requireUserId(authHeader);
 
         boolean ok = InMemoryStore.changeUserPassword(
                 targetUserId,
