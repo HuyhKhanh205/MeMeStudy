@@ -1004,16 +1004,23 @@ const listeners: (() => void)[] = [];
 
 /**
  * Tính toán lại trạng thái mở khóa dây chuyền của các Vòng thi (Vòng 1 -> Vòng 2 -> Vòng 3)
- * dựa trên lịch sử bài làm thực tế của user đang đăng nhập.
+ * dựa trên lịch sử bài làm thực tế của user đang đăng nhập — CHỈ dùng ở chế độ mock.
+ *
+ * Với backend thật, máy chủ đã tính trạng thái vòng theo từng học sinh (kể cả vòng bị quản trị viên khoá,
+ * đợt thi đang diễn ra) → giữ nguyên, không tính lại. Trước đây app tính lại và đếm cả đề giáo viên giao
+ * vào số bài của vòng (vd vòng 1 thành 4 bài) nên học sinh làm xong 3 bài vẫn không mở được vòng 2.
  */
 export function recomputeRoundsForUser(userAttempts: ExamAttempt[]) {
+  if (!config.useMock) return;
+  const activeSeason = seasons.find((s) => s.status === 'ACTIVE')?.id ?? '2026-2027';
   const activeRounds = mockRounds
-    .filter((r) => r.seasonId === '2026-2027')
+    .filter((r) => r.seasonId === activeSeason)
     .sort((a, b) => a.order - b.order);
 
   for (let i = 0; i < activeRounds.length; i++) {
     const r = activeRounds[i];
-    const roundExams = mockExams.filter((ex) => ex.roundId === r.id);
+    // Chỉ bài của vòng (order > 0); đề giáo viên giao gắn vào vòng (order = 0) không tính
+    const roundExams = mockExams.filter((ex) => ex.roundId === r.id && ex.order > 0);
     const totalExams = roundExams.length || 3;
     const doneCount = roundExams.filter((ex) =>
       userAttempts.some((a) => a.roundId === r.id && a.examId === ex.id)
