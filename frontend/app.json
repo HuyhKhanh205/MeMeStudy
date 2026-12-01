@@ -14,7 +14,7 @@
     "android": {
       "package": "com.memestudy.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#4F46E5",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -22,7 +22,11 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "MeMeStudy",
+      "shortName": "MeMeStudy",
+      "themeColor": "#4F46E5",
+      "backgroundColor": "#F8FAFC"
     },
     "plugins": [
       "expo-secure-store",
