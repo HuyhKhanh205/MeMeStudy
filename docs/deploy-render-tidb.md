@@ -92,6 +92,7 @@ iPhone dùng bản web (Safari → Chia sẻ → **Thêm vào MH chính** để 
 | Hiện tượng | Nguyên nhân / cách xử lý |
 | --- | --- |
 | Mở link chờ lâu rồi mới vào | Service đang ngủ (gói free). Chờ khoảng 1 phút. |
+| Deploy **Failed**, log: `No connection available within the specified time (… 30,000 ms)` rồi `APP_ENV=production nhưng không kết nối được database → dừng backend` | Đây là thông báo của pool, che lỗi thật. Ngay dưới có dòng `[MariaDB] Lỗi thật khi nối trực tiếp: …` (từ 01/12/2026) — đọc dòng đó:<br>• `Connect timed out` → TiDB chặn IP của Render: TiDB Cloud → cluster → **Networking** → Public Endpoint phải **Enabled** và firewall cho phép mọi IP (Allow all / `0.0.0.0`–`255.255.255.255`); nếu lúc bấm Connect đã thêm "Current IP" thì chỉ còn máy bạn vào được;<br>• `Unknown database 'memestudy'` → chưa chạy bước 2 (hoặc chạy lỗi);<br>• `Access denied` → sai `DB_USER` / `DB_PASSWORD`;<br>• lỗi `SSL` / `certificate` → sai HOST trong `DB_URL`.<br>Dòng log cũng in máy chủ / database / tài khoản đang dùng (không in mật khẩu) để soát gõ nhầm. |
 | Log: `Chưa kết nối được MariaDB (... Access denied ...)` | Sai `DB_USER` / `DB_PASSWORD`. Username TiDB có tiền tố dạng `xxxxxxxx.root`. |
 | Log: lỗi SSL / certificate | `DB_URL` thiếu hoặc sai host; phải dùng đúng HOST trong nút Connect (khớp chứng chỉ). |
 | Log: `Unknown database 'memestudy'` | Chưa chạy bước 2, hoặc tên database trong `DB_URL` khác `-TidbDatabase`. Tạo database: chạy bước 2, hoặc trên TiDB Cloud → SQL Editor: `CREATE DATABASE memestudy;` |
