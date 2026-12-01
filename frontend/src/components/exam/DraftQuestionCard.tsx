@@ -47,7 +47,10 @@ export default function DraftQuestionCard({
   const imageUri = resolveMediaUri(q.imageUrl);
   const audioUri = resolveMediaUri(q.audioUrl);
   const speechText = speechTextOf(q.audioUrl);
-  const kindLabel = q.audioUrl ? 'Câu nghe' : q.imageUrl ? 'Câu hình' : 'Trắc nghiệm';
+  const isShort = q.answerType === 'SHORT';
+  const kindLabel =
+    (q.audioUrl ? 'Câu nghe · ' : q.imageUrl ? 'Câu hình · ' : '') +
+    (isShort ? 'Tự luận ngắn' : 'Trắc nghiệm');
 
   const send = async (
     kind: 'IMAGE' | 'AUDIO',
@@ -164,6 +167,47 @@ export default function DraftQuestionCard({
         accessibilityLabel={`Nội dung câu ${index + 1}`}
       />
 
+      {/* Dạng trả lời: chọn đáp án hoặc tự gõ câu trả lời ngắn (AI chấm theo nghĩa) */}
+      <View
+        style={styles.typeRow}
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Dạng câu trả lời"
+      >
+        {(
+          [
+            ['CHOICE', 'Trắc nghiệm', 'list-outline'],
+            ['SHORT', 'Tự luận ngắn', 'create-outline'],
+          ] as const
+        ).map(([value, label, icon]) => {
+          const active = (q.answerType ?? 'CHOICE') === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: active }}
+              onPress={() =>
+                onChange(
+                  value === 'SHORT'
+                    ? { answerType: 'SHORT', answerFromDocument: true }
+                    : {
+                        answerType: 'CHOICE',
+                        // Câu tự luận cũ không có lựa chọn → tạo sẵn 4 ô trống
+                        ...(q.choices.length < 2
+                          ? { choices: ['', '', '', ''], correctIndex: 0 }
+                          : {}),
+                      },
+                )
+              }
+              disabled={busy}
+              style={[styles.typeOption, active && styles.typeOptionActive]}
+            >
+              <Ionicons name={icon} size={16} color={active ? colors.primary : colors.textMuted} />
+              <Text style={[styles.typeText, active && styles.typeTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {/* Ảnh / audio đính kèm */}
       {imageUri ? (
         <View style={styles.media}>
@@ -273,9 +317,28 @@ export default function DraftQuestionCard({
         </Text>
       ) : null}
 
+      {isShort ? (
+        <View style={styles.media}>
+          <Text style={styles.hint}>
+            Đáp án mẫu — mỗi dòng một cách trả lời được chấp nhận. AI chấm theo nghĩa: học sinh diễn
+            đạt khác, sai chính tả nhỏ vẫn được tính đúng.
+          </Text>
+          <TextInput
+            style={styles.input}
+            value={q.answerText ?? ''}
+            onChangeText={(t) => onChange({ answerText: t })}
+            placeholder={'Vd: canteen\nschool canteen'}
+            placeholderTextColor={colors.textMuted}
+            multiline
+            maxLength={1000}
+            accessibilityLabel={`Đáp án mẫu của câu ${index + 1}`}
+          />
+        </View>
+      ) : null}
+
       {/* Các lựa chọn: chạm chữ cái để chọn đáp án đúng */}
-      <Text style={styles.hint}>Chạm chữ cái để chọn đáp án đúng.</Text>
-      {q.choices.map((choice, ci) => {
+      {isShort ? null : <Text style={styles.hint}>Chạm chữ cái để chọn đáp án đúng.</Text>}
+      {(isShort ? [] : q.choices).map((choice, ci) => {
         const correct = ci === q.correctIndex;
         return (
           <View key={ci} style={[styles.choice, correct && styles.choiceCorrect]}>
@@ -314,7 +377,7 @@ export default function DraftQuestionCard({
           </View>
         );
       })}
-      {q.choices.length < MAX_CHOICES ? (
+      {!isShort && q.choices.length < MAX_CHOICES ? (
         <SmallAction
           icon="add-circle-outline"
           label="Thêm lựa chọn"
@@ -365,6 +428,33 @@ function SmallAction({
 }
 
 const styles = StyleSheet.create({
+  typeRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  typeOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  typeOptionActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight,
+  },
+  typeText: {
+    fontSize: 14,
+    color: colors.textMuted,
+    fontWeight: '600',
+  },
+  typeTextActive: {
+    color: colors.primary,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

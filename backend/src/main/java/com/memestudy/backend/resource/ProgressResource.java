@@ -39,8 +39,11 @@ public class ProgressResource {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class ReviewRequest {
         private Integer choiceId;
+        private String answerText;
         public Integer getChoiceId() { return choiceId; }
         public void setChoiceId(Integer choiceId) { this.choiceId = choiceId; }
+        public String getAnswerText() { return answerText; }
+        public void setAnswerText(String answerText) { this.answerText = answerText; }
     }
 
     private static Response error(Response.Status status, String message) {
@@ -104,7 +107,8 @@ public class ProgressResource {
         Response db = noDb();
         if (db != null) return db;
         try {
-            Map<String, Object> r = ProgressStore.review(userId, questionId, body == null ? null : body.getChoiceId());
+            Map<String, Object> r = ProgressStore.review(userId, questionId,
+                    body == null ? null : body.getChoiceId(), body == null ? null : body.getAnswerText());
             if (r == null) return error(Response.Status.NOT_FOUND, "Câu này không có trong sổ tay lỗi sai.");
             return Response.ok(ApiResponse.ok(r)).build();
         } catch (Exception e) {

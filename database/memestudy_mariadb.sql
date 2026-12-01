@@ -12,6 +12,7 @@ CREATE DATABASE IF NOT EXISTS memestudy
 USE memestudy;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS practice_sessions;
 DROP TABLE IF EXISTS study_days;
 DROP TABLE IF EXISTS mistake_sync;
 DROP TABLE IF EXISTS mistake_reviews;
@@ -99,6 +100,8 @@ CREATE TABLE questions (
   audio_url VARCHAR(1000) DEFAULT NULL,
   image_url VARCHAR(100) DEFAULT NULL,
   explanation VARCHAR(1000) DEFAULT NULL,
+  answer_type VARCHAR(10) NOT NULL DEFAULT 'CHOICE',
+  answer_text VARCHAR(1000) DEFAULT NULL,
   CONSTRAINT fk_questions_exam FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -194,6 +197,8 @@ CREATE TABLE attempt_answers (
   question_id INT NOT NULL,
   choice_id INT DEFAULT NULL,
   is_correct BOOLEAN NOT NULL DEFAULT FALSE,
+  answer_text VARCHAR(500) DEFAULT NULL,
+  feedback VARCHAR(500) DEFAULT NULL,
   CONSTRAINT fk_attempt_answers_attempt FOREIGN KEY (attempt_id) REFERENCES attempts(id) ON DELETE CASCADE,
   CONSTRAINT fk_attempt_answers_question FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
   CONSTRAINT fk_attempt_answers_choice FOREIGN KEY (choice_id) REFERENCES question_choices(id) ON DELETE SET NULL
@@ -256,6 +261,17 @@ CREATE TABLE study_days (
   day DATE NOT NULL,
   PRIMARY KEY (user_id, day),
   CONSTRAINT fk_study_days_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 16. Phiên luyện theo chủ đề / ôn nhanh đã xong (tính XP: mỗi câu đúng +2)
+CREATE TABLE practice_sessions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  topic VARCHAR(20) NOT NULL,
+  total INT NOT NULL,
+  correct INT NOT NULL,
+  created_at BIGINT NOT NULL,
+  CONSTRAINT fk_practice_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================

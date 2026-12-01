@@ -31,6 +31,8 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
   - nút **"Hỏi Cú AI vì sao sai?"**.
 - Lịch sử bài làm; **nhận xét của giáo viên** hiện ở màn Kết quả.
 - **XP, cấp độ và chuỗi ngày học** tính thật từ bài đã làm (mỗi câu đúng +10 XP, ôn tập +2, ôn lỗi sai +3).
+- **Ôn tập nhanh / luyện theo chủ đề:** 10 câu (ngẫu nhiên, hoặc theo Từ vựng / Ngữ pháp / Nghe / Hình ảnh / Tự luận ngắn), chấm ngay từng câu kèm đáp án và lời giải; câu sai tự vào sổ tay lỗi sai, mỗi câu đúng +2 XP. Chỉ lấy câu của bài vòng thi và đề đã được xem lại (không lộ đáp án đề chưa làm).
+- **Câu tự luận ngắn:** học sinh gõ câu trả lời; **AI (Gemini) chấm theo nghĩa** so với đáp án mẫu (khác cách diễn đạt, sai chính tả nhỏ vẫn đúng) và nhận xét ngắn bằng tiếng Việt.
 - **Sổ tay lỗi sai:** câu làm sai tự vào sổ, ôn lại theo hộp Leitner (đúng → gặp lại sau 1, 3, 7, 14 ngày; đúng ở hộp 5 là thuộc). Chỉ hiện câu thuộc đề đã được xem lại.
 - **Bảng xếp hạng XP:** lớp em / cả trường, 7 ngày qua / từ trước tới nay.
 - **Lớp của em:** nhập mã lớp thầy cô gửi để vào lớp và nhận đề giao riêng cho lớp.
@@ -65,7 +67,7 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
   - **soạn thủ công** từ đầu.
 
   Sau đó giáo viên:
-  1. Sửa nội dung câu, các lựa chọn (2–4), đáp án đúng và lời giải; thêm hoặc xoá câu.
+  1. Chọn dạng câu: **trắc nghiệm** (2–4 lựa chọn, đáp án đúng) hoặc **tự luận ngắn** (đáp án mẫu, mỗi dòng một cách trả lời được chấp nhận — AI chấm theo nghĩa); sửa nội dung, lời giải; thêm hoặc xoá câu.
   2. **Gắn ảnh** (từ thư viện ảnh), **audio** (MP3/M4A/WAV…) hoặc **gõ lời đọc để máy đọc** (giọng tiếng Anh) cho từng câu: câu có audio / lời đọc thành câu nghe, câu có ảnh thành câu hình. Nghe thử được ngay trên màn soạn đề.
   3. Tạo bài kiểm tra; bài hiện ngay ở mục "Đề kiểm tra giáo viên giao" của học sinh.
 - Xoá đề đã tải lên.
@@ -233,11 +235,15 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | PUT | `/auth/password` | Đổi mật khẩu |
 | GET | `/rounds`, `/rounds/{id}` | Danh sách / chi tiết vòng thi |
 | POST | `/rounds/{roundId}/attempts?examId=&mode=` | Bắt đầu làm bài (`mode=practice` để ôn tập), máy chủ kiểm tra cài đặt đề; không trả đáp án đúng |
-| POST | `/attempts/{id}/submit` | Nộp bài, chấm điểm |
+| POST | `/attempts/{id}/submit` | Nộp bài, chấm điểm (câu tự luận gửi `answerText`, AI chấm theo nghĩa) |
 | GET | `/attempts` | Lịch sử bài làm |
 | GET | `/attempts/{id}/review` | Xem lại đáp án |
 | GET | `/user-data` | Dữ liệu tổng hợp cho các màn học sinh (kèm XP, cấp độ, chuỗi ngày) |
 | GET | `/progress` | XP, cấp độ, chuỗi ngày học |
+| GET | `/practice/topics` | Số câu luyện được theo chủ đề |
+| POST | `/practice/start` | Bắt đầu phiên luyện tập `{ topic: vocab\|grammar\|listening\|image\|short\|mixed, count? }` → câu hỏi (không có đáp án) |
+| POST | `/practice/{sessionId}/answer` | Chấm ngay một câu `{ questionId, choiceId? , answerText? }` |
+| POST | `/practice/{sessionId}/finish` | Kết thúc phiên, cộng XP |
 | GET | `/progress/leaderboard?scope=class\|all&period=week\|all` | Bảng xếp hạng XP |
 | GET | `/progress/mistakes` | Sổ tay lỗi sai: câu đến hạn ôn, số câu theo hộp |
 | POST | `/progress/mistakes/{questionId}/review` | Chấm một câu ôn `{ choiceId }`, cập nhật hộp Leitner |
@@ -281,6 +287,28 @@ Chi tiết từng bước: [docs/ke-hoach-hoan-thien-va-deploy.md](docs/ke-hoach
   Profile `demo-mock` build ra APK chạy dữ liệu giả, dùng làm bản dự phòng.
 - **Bản web:** chạy `npx expo export --platform web --clear` rồi `npx eas-cli@latest deploy --prod`.
 
+## Demo online từ máy tính (dùng được trên iPhone)
+
+Backend phục vụ luôn bản web (biến `WEB_DIR`), nên web và API dùng **chung một địa chỉ**. Chỉ cần mở địa chỉ đó cho iPhone / máy khác.
+
+1. Bật MariaDB (có `backend/db.local.properties`). Build backend một lần trong IntelliJ.
+2. PowerShell, ở thư mục gốc repo:
+   ```powershell
+   .\scripts\demo-online.ps1
+   ```
+   - Lần đầu tự build bản web vào `frontend/dist`. Sửa code frontend xong thì chạy lại với `-Build`.
+   - Chạy ở chế độ production: bắt buộc có database, khoá JWT sinh ngẫu nhiên mỗi lần chạy (khởi động lại thì đăng nhập lại).
+   - Mở thử: `http://localhost:8080`.
+3. Mở cho iPhone, chọn một cách (đều miễn phí):
+   - **Cloudflare Tunnel — link https từ mọi nơi, không cần tài khoản.** Cài một lần: `winget install --id Cloudflare.cloudflared`, rồi mở cửa sổ PowerShell khác: `cloudflared tunnel --url http://localhost:8080` → dùng link `https://….trycloudflare.com` nó in ra.
+   - **Cùng mạng Wi-Fi:** iPhone mở `http://<IP máy tính>:8080` (xem IP bằng `ipconfig`). Lần đầu Windows hỏi tường lửa cho Java → chọn cho phép mạng Private. Không cần Internet nhưng một số tính năng web (giọng đọc, lưu đăng nhập an toàn) có thể bị hạn chế vì không có https.
+4. Muốn dùng như app: Safari → nút Chia sẻ → **Thêm vào Màn hình chính**.
+
+Lưu ý:
+- Máy tính phải bật và chạy cả hai cửa sổ trong suốt buổi demo; link trycloudflare đổi mỗi lần chạy.
+- Tài khoản demo mật khẩu `123456` ai có link cũng đăng nhập được → chỉ mở link khi demo.
+- Bản web không có chặn chụp màn hình; câu nghe đọc bằng giọng của trình duyệt.
+
 ## Hạn chế đã biết
 
 - ~~Đáp án đúng có trong dữ liệu gửi về app~~: **đã sửa 30/11**. `GET /user-data` chỉ gửi đáp án và lời giải của câu thuộc đề học sinh đã nộp, khi giáo viên cho xem lại.
@@ -288,6 +316,7 @@ Chi tiết từng bước: [docs/ke-hoach-hoan-thien-va-deploy.md](docs/ke-hoach
 - **Chưa sửa được câu hỏi của các vòng thi gốc.** Đề giáo viên tạo thì sửa được; muốn sửa bài của vòng, hãy nhân bản rồi sửa bản sao.
 - **Sửa câu hỏi của đề đã có bài nộp:** điểm cũ giữ nguyên, nhưng chi tiết từng câu của bài cũ không xem lại được nữa (app hỏi lại trước khi lưu).
 - **Chặn chụp màn hình** chỉ có tác dụng trên điện thoại (không có trên web).
+- **Chấm tự luận ngắn** dùng model `gemini-3.5-flash-lite` (đổi bằng `GEMINI_GRADER_MODEL`), chờ tối đa 12 giây; quá hạn hoặc không có Gemini thì máy chấm dự phòng theo từ khoá (khớp ≥ 50% từ chính của đáp án mẫu) và ghi rõ trong nhận xét. Điểm đã chấm không tự chấm lại.
 - **Lớp học, sổ tay lỗi sai, bảng xếp hạng** cần backend + MariaDB (chế độ mock chưa hỗ trợ).
 - **File ảnh / audio tải lên rồi bỏ dở** (không tạo đề) vẫn nằm trong database. Xoá đề thì file của đề bị xoá theo.
 - **Câu nghe của dữ liệu mẫu** dùng giọng máy đọc câu tiếng Anh lấy từ lời giải (không có file audio thật).

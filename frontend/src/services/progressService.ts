@@ -26,8 +26,17 @@ export const progressService = {
     return http.get<MistakeNotebook>('/progress/mistakes');
   },
 
-  async review(questionId: number, choiceId: number | null): Promise<MistakeReviewResult> {
+  async review(
+    questionId: number,
+    choiceId: number | null,
+    answerText?: string,
+  ): Promise<MistakeReviewResult> {
     if (config.useMock) throw new ApiError(MOCK_MESSAGE, 400);
-    return http.post<MistakeReviewResult>(`/progress/mistakes/${questionId}/review`, { choiceId });
+    // Câu tự luận do AI chấm có thể mất tới ~12 giây
+    return http.post<MistakeReviewResult>(
+      `/progress/mistakes/${questionId}/review`,
+      { choiceId, answerText },
+      { timeout: 30_000 },
+    );
   },
 };

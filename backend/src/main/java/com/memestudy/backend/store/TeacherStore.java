@@ -151,10 +151,12 @@ public final class TeacherStore {
         Map<Integer, Map<String, Object>> byQuestion = new LinkedHashMap<>();
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(
-                     "SELECT aa.question_id, aa.choice_id, aa.is_correct, COUNT(*) AS n FROM attempt_answers aa"
+                     "SELECT aa.question_id, aa.choice_id, aa.is_correct,"
+                             + " (aa.choice_id IS NULL AND COALESCE(aa.answer_text, '') = '') AS is_blank, COUNT(*) AS n"
+                             + " FROM attempt_answers aa"
                              + " JOIN attempts a ON a.id = aa.attempt_id JOIN users u ON u.id = a.user_id"
                              + " WHERE a.exam_id = ? AND" + STUDENT_EXAM_ATTEMPT
-                             + " GROUP BY aa.question_id, aa.choice_id, aa.is_correct")) {
+                             + " GROUP BY aa.question_id, aa.choice_id, aa.is_correct, is_blank")) {
             ps.setInt(1, examId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
@@ -170,12 +172,13 @@ public final class TeacherStore {
                     });
                     int n = rs.getInt("n");
                     int choice = rs.getInt("choice_id");
-                    boolean blank = rs.wasNull();
+                    boolean noChoice = rs.wasNull();
+                    boolean blank = rs.getBoolean("is_blank");
                     st.put("answered", (Integer) st.get("answered") + n);
                     if (rs.getBoolean("is_correct")) st.put("correct", (Integer) st.get("correct") + n);
                     if (blank) {
                         st.put("blank", (Integer) st.get("blank") + n);
-                    } else {
+                    } else if (!noChoice) {
                         @SuppressWarnings("unchecked")
                         Map<String, Integer> counts = (Map<String, Integer>) st.get("choiceCounts");
                         counts.merge(String.valueOf(choice), n, Integer::sum);
@@ -334,6 +337,8 @@ public final class TeacherStore {
                 }
                 d.setChoices(choices);
                 d.setCorrectIndex(correct);
+                d.setAnswerType(q.getAnswerType());
+                d.setAnswerText(q.getAnswerText());
                 d.setExplanation(q.getExplanation());
                 d.setImageUrl(copyMedia(conn, q.getImageUrl()));
                 d.setAudioUrl(copyMedia(conn, q.getAudioUrl()));

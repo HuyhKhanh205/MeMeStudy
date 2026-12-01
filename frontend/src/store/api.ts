@@ -4,6 +4,7 @@ import { attemptService } from '../services/attemptService';
 import { classService } from '../services/classService';
 import { examService } from '../services/examService';
 import { toApiError } from '../services/http';
+import { practiceService } from '../services/practiceService';
 import { progressService } from '../services/progressService';
 import { questionService } from '../services/questionService';
 import { roundService } from '../services/roundService';
@@ -30,6 +31,10 @@ import type {
   MistakeNotebook,
   MistakeReviewResult,
   MyClass,
+  PracticeAnswerResult,
+  PracticeSession,
+  PracticeSummary,
+  PracticeTopic,
   ProgressSummary,
   Question,
   Round,
@@ -298,13 +303,35 @@ export const api = createApi({
     /** Không invalidates sổ tay ngay (đang trong phiên ôn) — màn tự refetch khi ôn xong. */
     reviewMistake: build.mutation<
       MistakeReviewResult,
-      { questionId: number; choiceId: number | null }
+      { questionId: number; choiceId: number | null; answerText?: string }
     >({
-      queryFn: ({ questionId, choiceId }) =>
-        run(() => progressService.review(questionId, choiceId)),
+      queryFn: ({ questionId, choiceId, answerText }) =>
+        run(() => progressService.review(questionId, choiceId, answerText)),
       invalidatesTags: [
         { type: 'Progress', id: 'SUMMARY' },
         { type: 'Progress', id: 'BOARD' },
+      ],
+    }),
+
+    // ---------------- Ôn tập nhanh / luyện theo chủ đề
+    startPractice: build.mutation<PracticeSession, { topic: PracticeTopic; count?: number }>({
+      queryFn: ({ topic, count }) => run(() => practiceService.start(topic, count)),
+    }),
+
+    answerPractice: build.mutation<
+      PracticeAnswerResult,
+      { sessionId: string; questionId: number; choiceId: number | null; answerText?: string }
+    >({
+      queryFn: ({ sessionId, questionId, choiceId, answerText }) =>
+        run(() => practiceService.answer(sessionId, questionId, choiceId, answerText)),
+    }),
+
+    finishPractice: build.mutation<PracticeSummary, string>({
+      queryFn: (sessionId) => run(() => practiceService.finish(sessionId)),
+      invalidatesTags: [
+        { type: 'Progress', id: 'SUMMARY' },
+        { type: 'Progress', id: 'BOARD' },
+        { type: 'Progress', id: 'MISTAKES' },
       ],
     }),
 
@@ -352,6 +379,9 @@ export const {
   useGetLeaderboardQuery,
   useGetMistakesQuery,
   useReviewMistakeMutation,
+  useStartPracticeMutation,
+  useAnswerPracticeMutation,
+  useFinishPracticeMutation,
 } = api;
 
 /** Lấy chuỗi lỗi hiển thị từ `error` của hook RTK Query. */

@@ -242,6 +242,11 @@ public class DatabaseManager {
         }
         // Lớp học (thêm 30/11/2026): lớp + mã tham gia, học sinh trong lớp, đề giao cho lớp
         // Tiến độ (thêm 30/11/2026): sổ tay lỗi sai (Leitner) + ngày học cho chuỗi ngày
+        try (Statement st = conn.createStatement()) {
+            st.executeUpdate(com.memestudy.backend.store.PracticeStore.DDL);
+        } catch (Exception e) {
+            System.err.println("[MariaDB] Không tạo được bảng practice_sessions: " + e.getMessage());
+        }
         for (String sql : com.memestudy.backend.store.ProgressStore.DDL) {
             try (Statement st = conn.createStatement()) {
                 st.executeUpdate(sql);

@@ -25,8 +25,8 @@ export default function PracticeCard({ onPracticeRound, onPracticeTopic }: Props
             <Emoji name="memo" size={24} />
           </View>
           <View style={styles.info}>
-            <Text style={styles.title}>Ôn theo vòng</Text>
-            <Text style={styles.sub}>3 bài · 30 câu</Text>
+            <Text style={styles.title}>Ôn nhanh</Text>
+            <Text style={styles.sub}>10 câu ngẫu nhiên</Text>
           </View>
           <View style={[styles.arrowCircle, { backgroundColor: '#3b82f6' }]}>
             <Ionicons name="arrow-forward" size={14} color="#ffffff" />
@@ -44,7 +44,7 @@ export default function PracticeCard({ onPracticeRound, onPracticeTopic }: Props
           </View>
           <View style={styles.info}>
             <Text style={styles.title}>Luyện theo chủ đề</Text>
-            <Text style={styles.sub}>Từ vựng · Ngữ pháp · Nghe</Text>
+            <Text style={styles.sub}>Từ vựng · Ngữ pháp · Nghe · Tự luận</Text>
           </View>
           <View style={[styles.arrowCircle, { backgroundColor: '#a855f7' }]}>
             <Ionicons name="arrow-forward" size={14} color="#ffffff" />
@@ -124,4 +124,3 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
 });
-

@@ -25,7 +25,8 @@ import java.util.TreeSet;
  * Tiến độ học sinh: XP, chuỗi ngày học, bảng xếp hạng, sổ tay lỗi sai (ôn theo hộp Leitner).
  *
  * <ul>
- *   <li><b>XP</b>: mỗi câu đúng bài chính thức +10, bài ôn tập +2, mỗi lần ôn đúng ở sổ tay lỗi sai +3.</li>
+ *   <li><b>XP</b>: mỗi câu đúng bài chính thức +10, bài ôn tập +2, luyện theo chủ đề +2,
+ *       mỗi lần ôn đúng ở sổ tay lỗi sai +3.</li>
  *   <li><b>Chuỗi ngày</b>: số ngày liên tiếp (giờ Việt Nam) có nộp bài hoặc ôn lỗi sai, tính tới hôm nay
  *       (hoặc hôm qua nếu hôm nay chưa học).</li>
  *   <li><b>Sổ tay lỗi sai</b>: câu làm sai / bỏ trống vào hộp 1. Ôn đúng → lên hộp (ôn lại sau 1, 3, 7, 14 ngày),
@@ -77,7 +78,8 @@ public final class ProgressStore {
     private static final String XP_SQL =
             "COALESCE((SELECT SUM(CASE WHEN a.mode = 'practice' THEN a.correct_count * 2 ELSE a.correct_count * 10 END) "
                     + " FROM attempts a WHERE a.user_id = u.id AND a.status = 'SUBMITTED'), 0) "
-                    + "+ COALESCE((SELECT SUM(r.correct_reviews) * 3 FROM mistake_reviews r WHERE r.user_id = u.id), 0)";
+                    + "+ COALESCE((SELECT SUM(r.correct_reviews) * 3 FROM mistake_reviews r WHERE r.user_id = u.id), 0) "
+                    + "+ COALESCE((SELECT SUM(p.correct) * 2 FROM practice_sessions p WHERE p.user_id = u.id), 0)";
 
     public static int xpOf(int userId) {
         if (!DatabaseManager.isMariaDbAvailable()) return 0;
@@ -155,7 +157,20 @@ public final class ProgressStore {
         return m;
     }
 
-    private static void markStudyDay(Connection conn, int userId) throws SQLException {
+    /** Câu sai ở phần luyện tập → vào sổ tay (hộp 1, ôn ngay). */
+    public static void addMistake(int userId, int questionId) throws SQLException {
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "INSERT INTO mistake_reviews (user_id, question_id, box, due_at) VALUES (?, ?, 1, ?) "
+                             + "ON DUPLICATE KEY UPDATE box = 1, due_at = VALUES(due_at), mastered = FALSE")) {
+            ps.setInt(1, userId);
+            ps.setInt(2, questionId);
+            ps.setLong(3, System.currentTimeMillis());
+            ps.executeUpdate();
+        }
+    }
+
+    static void markStudyDay(Connection conn, int userId) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement("INSERT IGNORE INTO study_days (user_id, day) VALUES (?, ?)")) {
             ps.setInt(1, userId);
             ps.setDate(2, Date.valueOf(LocalDate.now(VN)));
@@ -181,7 +196,9 @@ public final class ProgressStore {
                 ? "COALESCE((SELECT SUM(CASE WHEN a.mode = 'practice' THEN a.correct_count * 2 ELSE a.correct_count * 10 END) "
                         + " FROM attempts a WHERE a.user_id = u.id AND a.status = 'SUBMITTED' AND a.submitted_at >= ?), 0) "
                         + "+ COALESCE((SELECT SUM(r.correct_reviews) * 3 FROM mistake_reviews r WHERE r.user_id = u.id "
-                        + " AND r.last_reviewed_at >= ?), 0)"
+                        + " AND r.last_reviewed_at >= ?), 0) "
+                        + "+ COALESCE((SELECT SUM(p.correct) * 2 FROM practice_sessions p WHERE p.user_id = u.id "
+                        + " AND p.created_at >= ?), 0)"
                 : XP_SQL;
         String where = "u.role = 'USER'";
         boolean noClass = false;
@@ -210,6 +227,7 @@ public final class ProgressStore {
                 int i = 1;
                 if (week) {
                     ps.setString(i++, since);
+                    ps.setLong(i++, System.currentTimeMillis() - 7 * DAY_MS);
                     ps.setLong(i++, System.currentTimeMillis() - 7 * DAY_MS);
                 }
                 if (byClass && !noClass) ps.setInt(i, classId != null ? classId : viewerId);
@@ -311,7 +329,9 @@ public final class ProgressStore {
             }
         }
         m.put("choices", choices);
-        m.put("correctChoiceId", q.getCorrectChoiceId());
+        m.put("answerType", q.getAnswerType());
+        m.put("acceptedAnswer", q.isShortAnswer() ? q.getAnswerText() : null);
+        m.put("correctChoiceId", q.isShortAnswer() ? null : q.getCorrectChoiceId());
         m.put("explanation", q.getExplanation());
         m.put("imageUrl", q.getImageUrl());
         m.put("audioUrl", q.getAudioUrl());
@@ -403,6 +423,11 @@ public final class ProgressStore {
      * @return { correct, correctChoiceId, explanation, box, mastered, nextDueAt, xpGained }
      */
     public static Map<String, Object> review(int userId, int questionId, Integer choiceId) throws SQLException {
+        return review(userId, questionId, choiceId, null);
+    }
+
+    public static Map<String, Object> review(int userId, int questionId, Integer choiceId, String answerText)
+            throws SQLException {
         List<QuestionDto> all = InMemoryStore.getQuestions();
         QuestionDto q = all.stream().filter(x -> x.getId() == questionId).findFirst().orElse(null);
         if (q == null || !reviewable(userId, all).contains(questionId)) return null;
@@ -421,7 +446,16 @@ public final class ProgressStore {
                 }
             }
             if (mastered) return null;
-            boolean correct = choiceId != null && choiceId.equals(q.getCorrectChoiceId());
+            boolean correct;
+            String feedback = null;
+            if (q.isShortAnswer()) {
+                com.memestudy.backend.ai.ShortAnswerGrader.Grade g = com.memestudy.backend.ai.ShortAnswerGrader.grade(
+                        new com.memestudy.backend.ai.ShortAnswerGrader.Item(q.getContent(), q.getAnswerText(), answerText));
+                correct = g.correct();
+                feedback = g.feedback();
+            } else {
+                correct = choiceId != null && choiceId.equals(q.getCorrectChoiceId());
+            }
             long dueAt;
             if (correct && box == 5) {
                 mastered = true;
@@ -448,7 +482,9 @@ public final class ProgressStore {
             markStudyDay(conn, userId);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("correct", correct);
-            out.put("correctChoiceId", q.getCorrectChoiceId());
+            out.put("correctChoiceId", q.isShortAnswer() ? null : q.getCorrectChoiceId());
+            out.put("acceptedAnswer", q.isShortAnswer() ? q.getAnswerText() : null);
+            out.put("feedback", feedback);
             out.put("explanation", q.getExplanation());
             out.put("box", box);
             out.put("mastered", mastered);

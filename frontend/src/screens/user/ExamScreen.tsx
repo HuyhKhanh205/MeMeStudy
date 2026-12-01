@@ -6,7 +6,16 @@ import { Image } from 'expo-image';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as ScreenCapture from 'expo-screen-capture';
-import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  AppState,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -91,6 +100,11 @@ export default function ExamScreen({ navigation, route }: Props) {
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
+  // Câu tự luận ngắn: chữ học sinh gõ (máy chủ chấm theo nghĩa khi nộp)
+  const [textAnswers, setTextAnswers] = useState<Record<number, string>>({});
+  const isAnswered = (q: MockQuestionItem) =>
+    answers[q.id] != null || (textAnswers[q.id] ?? '').trim() !== '';
+  const answeredCount = questions.filter(isAnswered).length;
   const [submitting, setSubmitting] = useState(false);
   const [startedAt] = useState(() => Date.now());
   const submittedRef = useRef(false);
@@ -219,10 +233,11 @@ export default function ExamScreen({ navigation, route }: Props) {
       // Tạo lượt thi (chỉ lần đầu) rồi nộp. Ở chế độ backend thật, lỗi mạng sẽ ném ra
       // và không có điểm "giả" nào được hiện ra khi bài chưa lưu vào database.
       const body = {
-        answers: questions.map((q) => ({
-          questionId: q.id,
-          choiceId: answers[q.id] ?? null,
-        })),
+        answers: questions.map((q) =>
+          q.answerType === 'SHORT'
+            ? { questionId: q.id, choiceId: null, answerText: (textAnswers[q.id] ?? '').trim() }
+            : { questionId: q.id, choiceId: answers[q.id] ?? null },
+        ),
       };
       const newAttempt = async () => {
         const attempt = await mockApi.startAttempt(roundId, exam.id, mode);
@@ -273,7 +288,7 @@ export default function ExamScreen({ navigation, route }: Props) {
 Đáp án của bạn vẫn được giữ nguyên — kiểm tra kết nối mạng rồi bấm "Nộp bài" lần nữa.`,
       );
     }
-  }, [answers, exam, mode, navigation, questions, roundId, startedAt]);
+  }, [answers, textAnswers, exam, mode, navigation, questions, roundId, startedAt]);
 
   // Listener AppState cần bản submitExam mới nhất mà không đăng ký lại
   const submitExamRef = useRef<(() => Promise<void>) | null>(null);
@@ -321,7 +336,7 @@ export default function ExamScreen({ navigation, route }: Props) {
   });
 
   const handleSubmitPress = async () => {
-    const unanswered = questions.length - Object.keys(answers).length;
+    const unanswered = questions.length - answeredCount;
     const message =
       unanswered > 0
         ? `Bạn còn ${unanswered} câu chưa trả lời. Vẫn nộp bài?`
@@ -339,7 +354,8 @@ export default function ExamScreen({ navigation, route }: Props) {
   const audioPlaying = audioUri ? audioClip.playing : isPlayingAudio;
   const total = questions.length;
   const isLast = currentIndex === total - 1;
-  const currentAnswered = answers[question.id] != null;
+  const isShort = question.answerType === 'SHORT';
+  const currentAnswered = isAnswered(question);
   const selectedChoiceId = answers[question.id];
 
   // Mascot bubble text gợi ý
@@ -367,11 +383,13 @@ export default function ExamScreen({ navigation, route }: Props) {
           </LinearGradient>
           <View style={styles.typePill}>
             <Text style={styles.typePillText}>
-              {question.type === 'LISTENING'
-                ? 'NGHE'
-                : question.type === 'IMAGE'
-                  ? 'HÌNH ẢNH'
-                  : 'TRẮC NGHIỆM'}
+              {isShort
+                ? 'TỰ LUẬN NGẮN'
+                : question.type === 'LISTENING'
+                  ? 'NGHE'
+                  : question.type === 'IMAGE'
+                    ? 'HÌNH ẢNH'
+                    : 'TRẮC NGHIỆM'}
             </Text>
           </View>
         </View>
@@ -435,6 +453,27 @@ export default function ExamScreen({ navigation, route }: Props) {
           </View>
         )}
 
+        {/* Câu tự luận ngắn: gõ câu trả lời (không cần đúng từng chữ, máy chấm theo nghĩa) */}
+        {isShort ? (
+          <View style={styles.shortBox}>
+            <TextInput
+              style={styles.shortInput}
+              value={textAnswers[question.id] ?? ''}
+              onChangeText={(t) => setTextAnswers((prev) => ({ ...prev, [question.id]: t }))}
+              placeholder="Gõ câu trả lời của bạn…"
+              placeholderTextColor="#94a3b8"
+              multiline
+              maxLength={500}
+              editable={!submitting}
+              autoCorrect={false}
+              accessibilityLabel={`Câu trả lời cho câu ${currentIndex + 1}`}
+            />
+            <Text style={styles.shortHint}>
+              Viết ngắn gọn. Đúng ý là được tính điểm, không cần giống từng chữ.
+            </Text>
+          </View>
+        ) : null}
+
         {/* Danh sách các đáp án A, B, C, D */}
         <View style={styles.answersList} accessibilityRole="radiogroup">
           {question.choices.map((choice, i) => {
@@ -458,7 +497,7 @@ export default function ExamScreen({ navigation, route }: Props) {
         </View>
 
         {/* Chế độ ÔN TẬP: Hiện ngay giải thích đúng/sai sau khi chọn */}
-        {mode === 'practice' && currentAnswered && question.correctChoiceId >= 0 && (
+        {mode === 'practice' && !isShort && currentAnswered && question.correctChoiceId >= 0 && (
           <View
             style={[
               styles.explanationBox,
@@ -587,7 +626,7 @@ export default function ExamScreen({ navigation, route }: Props) {
             <StepProgress
               total={total}
               current={currentIndex}
-              isAnswered={(i) => answers[questions[i].id] != null}
+              isAnswered={(i) => isAnswered(questions[i])}
               onSelect={goToQuestion}
             />
           </View>
@@ -607,7 +646,7 @@ export default function ExamScreen({ navigation, route }: Props) {
             <View style={styles.infoItem}>
               <StarIcon size={18} />
               <Text style={styles.infoText}>
-                Đã làm: {Object.keys(answers).length}/{total}
+                Đã làm: {answeredCount}/{total}
               </Text>
             </View>
 
@@ -857,6 +896,27 @@ const styles = StyleSheet.create({
     fontFamily: gameFonts.bodyBold,
     fontSize: 11,
     color: '#64748b',
+  },
+  shortBox: {
+    gap: 6,
+    marginTop: 4,
+  },
+  shortInput: {
+    minHeight: 96,
+    borderRadius: 16,
+    borderWidth: 2.5,
+    borderColor: '#93c5fd',
+    backgroundColor: '#ffffff',
+    padding: 12,
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 17,
+    color: '#0f172a',
+    textAlignVertical: 'top',
+  },
+  shortHint: {
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 12,
+    color: '#475569',
   },
   answersList: {
     gap: 10,

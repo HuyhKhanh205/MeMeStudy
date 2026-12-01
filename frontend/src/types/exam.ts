@@ -38,6 +38,8 @@ export interface Attempt {
 export interface SubmitAnswer {
   questionId: number;
   choiceId: number | null;
+  /** Câu tự luận ngắn: chữ học sinh gõ */
+  answerText?: string | null;
 }
 
 export interface SubmitRequest {

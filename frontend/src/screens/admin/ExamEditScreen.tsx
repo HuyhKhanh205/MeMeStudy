@@ -35,6 +35,8 @@ function toDrafts(detail: ExamDetail): DraftQuestion[] {
     explanation: q.explanation ?? '',
     imageUrl: q.imageUrl ?? null,
     audioUrl: q.audioUrl ?? null,
+    answerType: q.answerType === 'SHORT' ? 'SHORT' : 'CHOICE',
+    answerText: q.answerText ?? null,
   }));
 }
 
@@ -43,8 +45,12 @@ function firstProblem(questions: DraftQuestion[]): string | null {
   for (let i = 0; i < questions.length; i++) {
     const q = questions[i];
     if (!q.content.trim()) return `Câu ${i + 1}: chưa có nội dung.`;
-    if (q.choices.length < 2) return `Câu ${i + 1}: cần ít nhất 2 lựa chọn.`;
-    if (q.choices.some((c) => !c.trim())) return `Câu ${i + 1}: còn lựa chọn để trống.`;
+    if (q.answerType === 'SHORT') {
+      if (!(q.answerText ?? '').trim()) return `Câu ${i + 1}: chưa có đáp án mẫu cho câu tự luận.`;
+    } else {
+      if (q.choices.length < 2) return `Câu ${i + 1}: cần ít nhất 2 lựa chọn.`;
+      if (q.choices.some((c) => !c.trim())) return `Câu ${i + 1}: còn lựa chọn để trống.`;
+    }
     if (q.audioUrl?.startsWith('tts:') && !q.audioUrl.slice(4).trim()) {
       return `Câu ${i + 1}: lời đọc bằng giọng máy đang trống.`;
     }
@@ -110,14 +116,19 @@ function Editor({ detail, onDone }: { detail: ExamDetail; onDone: () => void }) 
     }
     const result = await save({
       examId: detail.exam.id,
-      questions: questions.map((q) => ({
-        content: q.content.trim(),
-        choices: q.choices.map((c) => c.trim()),
-        correctIndex: q.correctIndex,
-        explanation: q.explanation.trim(),
-        imageUrl: q.imageUrl ?? null,
-        audioUrl: q.audioUrl ?? null,
-      })),
+      questions: questions.map((q) => {
+        const isShort = q.answerType === 'SHORT';
+        return {
+          content: q.content.trim(),
+          choices: isShort ? [] : q.choices.map((c) => c.trim()),
+          correctIndex: isShort ? 0 : q.correctIndex,
+          explanation: q.explanation.trim(),
+          imageUrl: q.imageUrl ?? null,
+          audioUrl: q.audioUrl ?? null,
+          answerType: isShort ? ('SHORT' as const) : ('CHOICE' as const),
+          answerText: isShort ? (q.answerText ?? '').trim() : null,
+        };
+      }),
     });
     if ('error' in result && result.error) {
       setFormError(queryErrorMessage(result.error) ?? 'Không lưu được câu hỏi.');

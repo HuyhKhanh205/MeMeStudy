@@ -26,6 +26,7 @@ import PracticeCard from '../../components/Home/PracticeCard';
 import StudentHeader from '../../components/Home/StudentHeader';
 import { useAuth } from '../../hooks/useAuth';
 import { useResponsive } from '../../hooks/useResponsive';
+import type { PracticeTopic } from '../../types';
 import type { UserStackParamList, UserTabParamList } from '../../navigation/types';
 import {
   getRuntimeAttempts,
@@ -171,8 +172,9 @@ export default function HomeScreen({ navigation }: Props) {
   };
 
   // Ôn theo vòng
+  // Ôn nhanh: 10 câu ngẫu nhiên từ các bài đã học, chấm ngay từng câu
   const handlePracticeRound = () => {
-    (navigation.navigate as any)('RoundList', { focusRoundId: 1 });
+    navigation.navigate('Practice', { topic: 'mixed' });
   };
 
   // Luyện theo chủ đề (mở Modal chọn chủ đề tương thích cả Web & Mobile)
@@ -182,18 +184,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   const handleSelectTopicCategory = (cat: PracticeCategory) => {
     setTopicModalVisible(false);
-    const examMap: Record<string, number> = {
-      vocab: 201,
-      grammar: 202,
-      listening: 203,
-      image: 201,
-    };
-    (navigation.navigate as any)('Exam', {
-      roundId: 2,
-      roundTitle: `Luyện chủ đề: ${cat.title}`,
-      examId: examMap[cat.id] || 201,
-      mode: 'practice',
-    });
+    navigation.navigate('Practice', { topic: cat.id as PracticeTopic });
   };
 
   return (

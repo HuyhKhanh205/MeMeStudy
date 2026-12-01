@@ -4,9 +4,13 @@ import com.memestudy.backend.config.AppConfig;
 import com.memestudy.backend.config.RestApplication;
 import com.memestudy.backend.db.DatabaseManager;
 import com.memestudy.backend.security.JwtUtil;
+import com.memestudy.backend.web.SpaFallbackFilter;
 import java.io.File;
 import org.apache.catalina.Context;
 import org.apache.catalina.Wrapper;
+import org.apache.catalina.servlets.DefaultServlet;
+import org.apache.tomcat.util.descriptor.web.FilterDef;
+import org.apache.tomcat.util.descriptor.web.FilterMap;
 import org.apache.catalina.startup.Tomcat;
 import org.glassfish.jersey.servlet.ServletContainer;
 
@@ -43,7 +47,17 @@ public class TomcatServer {
         }
         tomcat.setBaseDir(baseDir.getAbsolutePath());
 
-        File docBase = new File("src/main/webapp");
+        // WEB_DIR = thư mục bản web đã build (npx expo export --platform web → frontend/dist):
+        // backend phục vụ luôn app web ở "/" → một địa chỉ duy nhất cho cả web và API (tiện demo qua ngrok)
+        String webDirEnv = AppConfig.env("WEB_DIR");
+        File webDir = webDirEnv == null ? null : new File(webDirEnv).getAbsoluteFile();
+        boolean serveWeb = webDir != null && new File(webDir, "index.html").isFile();
+        if (webDirEnv != null && !serveWeb) {
+            System.err.println("[Web] WEB_DIR=" + webDirEnv + " không có index.html → chỉ chạy API. "
+                    + "Hãy build: cd frontend; npx expo export --platform web");
+        }
+
+        File docBase = serveWeb ? webDir : new File("src/main/webapp");
         if (!docBase.exists()) {
             docBase = new File(".");
         }
@@ -55,12 +69,36 @@ public class TomcatServer {
         wrapper.setLoadOnStartup(1);
         ctx.addServletMappingDecoded("/api/*", "JerseyServlet");
 
+        if (serveWeb) {
+            Tomcat.addDefaultMimeTypeMappings(ctx);
+            Wrapper files = Tomcat.addServlet(ctx, "default", new DefaultServlet());
+            files.addInitParameter("listings", "false");
+            files.setLoadOnStartup(1);
+            ctx.addServletMappingDecoded("/", "default");
+            ctx.addWelcomeFile("index.html");
+
+            FilterDef spa = new FilterDef();
+            spa.setFilterName("spaFallback");
+            spa.setFilter(new SpaFallbackFilter(webDir));
+            ctx.addFilterDef(spa);
+            FilterMap spaMap = new FilterMap();
+            spaMap.setFilterName("spaFallback");
+            spaMap.addURLPattern("/*");
+            spaMap.setDispatcher("REQUEST");
+            ctx.addFilterMap(spaMap);
+        }
+
         tomcat.start();
+        // Làm nóng kết nối Gemini để chấm câu tự luận lần đầu không bị chậm
+        com.memestudy.backend.ai.ShortAnswerGrader.warmUpAsync();
         System.out.println("==========================================================");
         System.out.println("  MeMeStudy Backend (Apache Tomcat 10.1) is running!");
         System.out.println("  Health Check : http://localhost:" + port + "/api/health");
         System.out.println("  Rounds API   : http://localhost:" + port + "/api/rounds");
         System.out.println("  Attempts API : http://localhost:" + port + "/api/attempts");
+        if (serveWeb) {
+            System.out.println("  App web      : http://localhost:" + port + "/  (từ " + webDir + ")");
+        }
         System.out.println("==========================================================");
         tomcat.getServer().await();
     }

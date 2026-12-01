@@ -228,12 +228,17 @@ export const mockApi = {
   ): Promise<AttemptResult> {
     if (!config.useMock) {
       // Lỗi được ném ra để màn Làm bài báo lỗi và cho nộp lại (giữ nguyên đáp án đã chọn)
-      const serverResult = await http.post<AttemptResult>(`/attempts/${attemptId}/submit`, {
-        ...body,
-        durationSeconds: meta?.durationSeconds,
-        mode: meta?.mode ?? 'exam',
-        leaveCount: meta?.leaveCount ?? 0,
-      });
+      // Câu tự luận ngắn do AI chấm có thể mất tới ~12 giây → chờ lâu hơn mặc định
+      const serverResult = await http.post<AttemptResult>(
+        `/attempts/${attemptId}/submit`,
+        {
+          ...body,
+          durationSeconds: meta?.durationSeconds,
+          mode: meta?.mode ?? 'exam',
+          leaveCount: meta?.leaveCount ?? 0,
+        },
+        { timeout: 30_000 },
+      );
       await syncUserDataFromBackend();
       return serverResult;
     }

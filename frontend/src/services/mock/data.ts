@@ -117,6 +117,10 @@ export interface MockQuestionItem {
   explanation: string;
   choices: { id: number; content: string }[];
   correctChoiceId: number;
+  /** 'SHORT' = tự luận ngắn (gõ câu trả lời, AI chấm theo nghĩa) */
+  answerType?: 'CHOICE' | 'SHORT';
+  /** Đáp án mẫu — chỉ có khi học sinh đã được xem lại đề */
+  answerText?: string | null;
 }
 
 export interface ExamAttempt {
@@ -148,6 +152,9 @@ export interface ExamAttempt {
     explanation?: string;
     correctIndex?: number;
     userIndex?: number;
+    /** Câu tự luận: học sinh gõ gì, AI nhận xét gì */
+    answerText?: string | null;
+    feedback?: string | null;
   }[];
 }
 
@@ -843,6 +850,7 @@ export const practiceCategories: PracticeCategory[] = [
   { id: 'grammar', title: 'Ngữ pháp', icon: 'memo', color: '#2563eb', description: 'Các thì & mẫu câu căn bản' },
   { id: 'listening', title: 'Listening', icon: 'partyPopper', color: '#9333ea', description: 'Luyện nghe giọng chuẩn' },
   { id: 'image', title: 'Hình ảnh', icon: 'star', color: '#ea580c', description: 'Nhận diện hình ảnh trực quan' },
+  { id: 'short', title: 'Tự luận ngắn', icon: 'clipboard', color: '#0891b2', description: 'Tự gõ câu trả lời, Cú AI chấm theo ý' },
 ];
 
 export const learningProgress = {
@@ -1201,6 +1209,8 @@ export async function syncUserDataFromBackend(): Promise<void> {
           explanation: q.explanation ?? '',
           choices,
           correctChoiceId,
+          answerType: q.answerType === 'SHORT' ? 'SHORT' : 'CHOICE',
+          answerText: q.answerText ?? null,
         };
       });
       mockQuestionsData.splice(0, mockQuestionsData.length, ...mappedQuestions);

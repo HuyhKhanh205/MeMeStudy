@@ -8,6 +8,7 @@ import HistoryScreen from '../screens/user/HistoryScreen';
 import HomeScreen from '../screens/user/HomeScreen';
 import LeaderboardScreen from '../screens/user/LeaderboardScreen';
 import MistakesScreen from '../screens/user/MistakesScreen';
+import PracticeScreen from '../screens/user/PracticeScreen';
 import ProfileScreen from '../screens/user/ProfileScreen';
 import ResultScreen from '../screens/user/ResultScreen';
 import RoundListScreen from '../screens/user/RoundListScreen';
@@ -16,6 +17,15 @@ import type { UserStackParamList, UserTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<UserTabParamList>();
 const Stack = createNativeStackNavigator<UserStackParamList>();
+
+const PRACTICE_TITLES: Record<string, string> = {
+  mixed: 'Ôn nhanh 10 câu',
+  vocab: 'Luyện từ vựng',
+  grammar: 'Luyện ngữ pháp',
+  listening: 'Luyện nghe',
+  image: 'Luyện hình ảnh',
+  short: 'Luyện tự luận ngắn',
+};
 
 /** Icon tab là Fluent Emoji 3D, khớp với hình ở các thẻ trang chủ. */
 const tabIcons: Record<keyof UserTabParamList, EmojiName> = {
@@ -76,6 +86,14 @@ export default function UserTabs() {
         name="Mistakes"
         component={MistakesScreen}
         options={{ title: 'Sổ tay lỗi sai', headerBackTitle: 'Quay lại' }}
+      />
+      <Stack.Screen
+        name="Practice"
+        component={PracticeScreen}
+        options={({ route }) => ({
+          title: PRACTICE_TITLES[route.params.topic] ?? 'Luyện tập',
+          headerBackTitle: 'Quay lại',
+        })}
       />
       <Stack.Screen
         name="Leaderboard"

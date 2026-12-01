@@ -77,6 +77,9 @@ export interface TeacherQuestion {
   imageUrl?: string | null;
   audioUrl?: string | null;
   explanation?: string | null;
+  /** 'SHORT' = tự luận ngắn (không có lựa chọn, có đáp án mẫu `answerText`) */
+  answerType?: 'CHOICE' | 'SHORT';
+  answerText?: string | null;
 }
 
 export interface ExamStats {

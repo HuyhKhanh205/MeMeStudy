@@ -422,19 +422,32 @@ public class ExamResource {
             String content = q == null || q.getContent() == null ? "" : q.getContent().trim();
             if (content.isEmpty()) return error(Response.Status.BAD_REQUEST, label + "thiếu nội dung.");
             if (content.length() > 1000) return error(Response.Status.BAD_REQUEST, label + "nội dung quá dài (tối đa 1000 ký tự).");
+            boolean shortAnswer = q.isShortAnswer();
             List<String> choices = new ArrayList<>();
-            for (String c : q.getChoices() == null ? List.<String>of() : q.getChoices()) {
-                String text = c == null ? "" : c.trim();
-                if (text.isEmpty()) return error(Response.Status.BAD_REQUEST, label + "có lựa chọn bị trống.");
-                if (text.length() > 500) return error(Response.Status.BAD_REQUEST, label + "lựa chọn quá dài (tối đa 500 ký tự).");
-                choices.add(text);
-            }
-            if (choices.size() < 2 || choices.size() > 4) {
-                return error(Response.Status.BAD_REQUEST, label + "cần từ 2 đến 4 lựa chọn.");
-            }
-            Integer correct = q.getCorrectIndex();
-            if (correct == null || correct < 0 || correct >= choices.size()) {
-                return error(Response.Status.BAD_REQUEST, label + "chưa chọn đáp án đúng.");
+            Integer correct = 0;
+            String answerText = null;
+            if (shortAnswer) {
+                // Tự luận ngắn: không có lựa chọn; đáp án mẫu (mỗi dòng một cách đúng) để AI so nghĩa
+                List<String> accepted = com.memestudy.backend.ai.ShortAnswerGrader.acceptedList(q.getAnswerText());
+                if (accepted.isEmpty()) return error(Response.Status.BAD_REQUEST, label + "chưa có đáp án mẫu.");
+                answerText = String.join("\n", accepted);
+                if (answerText.length() > 1000) {
+                    return error(Response.Status.BAD_REQUEST, label + "đáp án mẫu quá dài (tối đa 1000 ký tự).");
+                }
+            } else {
+                for (String c : q.getChoices() == null ? List.<String>of() : q.getChoices()) {
+                    String text = c == null ? "" : c.trim();
+                    if (text.isEmpty()) return error(Response.Status.BAD_REQUEST, label + "có lựa chọn bị trống.");
+                    if (text.length() > 500) return error(Response.Status.BAD_REQUEST, label + "lựa chọn quá dài (tối đa 500 ký tự).");
+                    choices.add(text);
+                }
+                if (choices.size() < 2 || choices.size() > 4) {
+                    return error(Response.Status.BAD_REQUEST, label + "cần từ 2 đến 4 lựa chọn.");
+                }
+                correct = q.getCorrectIndex();
+                if (correct == null || correct < 0 || correct >= choices.size()) {
+                    return error(Response.Status.BAD_REQUEST, label + "chưa chọn đáp án đúng.");
+                }
             }
             String explanation = q.getExplanation() == null ? "" : q.getExplanation().trim();
             if (explanation.length() > 1000) explanation = explanation.substring(0, 1000);
@@ -459,6 +472,8 @@ public class ExamResource {
             clean.setExplanation(explanation);
             clean.setImageUrl(imageUrl);
             clean.setAudioUrl(audioUrl);
+            clean.setAnswerType(shortAnswer ? "SHORT" : "CHOICE");
+            clean.setAnswerText(answerText);
             questions.add(clean);
         }
         return questions;

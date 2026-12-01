@@ -72,15 +72,35 @@ public class AttemptResource {
 
         List<AttemptResultDto.QuestionReviewItem> review = new ArrayList<>();
         int correctCount = 0;
+        java.util.Map<Integer, QuestionDto> byId = new java.util.HashMap<>();
+        for (QuestionDto fq : InMemoryStore.getQuestions()) byId.put(fq.getId(), fq);
+        // Câu tự luận ngắn: gom lại chấm một lượt (Gemini so nghĩa với đáp án mẫu)
+        List<Integer> shortIndexes = new ArrayList<>();
+        List<com.memestudy.backend.ai.ShortAnswerGrader.Item> shortItems = new ArrayList<>();
 
         for (QuestionDto q : attempt.getQuestions()) {
-            QuestionDto fullQuestion = InMemoryStore.findQuestionById(q.getId());
+            QuestionDto fullQuestion = byId.get(q.getId());
             Integer selectedChoiceId = null;
+            String answerText = null;
             for (SubmitRequestDto.AnswerItem ans : submittedAnswers) {
                 if (ans.getQuestionId() == q.getId()) {
                     selectedChoiceId = ans.getChoiceId();
+                    answerText = ans.getAnswerText();
                     break;
                 }
+            }
+            if (fullQuestion != null && fullQuestion.isShortAnswer()) {
+                String text = answerText == null ? "" : answerText.trim();
+                if (text.length() > com.memestudy.backend.ai.ShortAnswerGrader.MAX_ANSWER_CHARS) {
+                    text = text.substring(0, com.memestudy.backend.ai.ShortAnswerGrader.MAX_ANSWER_CHARS);
+                }
+                AttemptResultDto.QuestionReviewItem item = new AttemptResultDto.QuestionReviewItem(q.getId(), false, null);
+                item.setAnswerText(text.isEmpty() ? null : text);
+                shortIndexes.add(review.size());
+                shortItems.add(new com.memestudy.backend.ai.ShortAnswerGrader.Item(
+                        fullQuestion.getContent(), fullQuestion.getAnswerText(), text));
+                review.add(item);
+                continue;
             }
             boolean isCorrect = fullQuestion != null
                     && fullQuestion.getCorrectChoiceId() != null
@@ -91,6 +111,16 @@ public class AttemptResource {
                 correctCount++;
             }
             review.add(new AttemptResultDto.QuestionReviewItem(q.getId(), isCorrect, selectedChoiceId));
+        }
+        if (!shortItems.isEmpty()) {
+            List<com.memestudy.backend.ai.ShortAnswerGrader.Grade> grades =
+                    com.memestudy.backend.ai.ShortAnswerGrader.gradeAll(shortItems);
+            for (int k = 0; k < grades.size(); k++) {
+                AttemptResultDto.QuestionReviewItem item = review.get(shortIndexes.get(k));
+                item.setCorrect(grades.get(k).correct());
+                item.setFeedback(grades.get(k).feedback());
+                if (grades.get(k).correct()) correctCount++;
+            }
         }
 
         int totalQuestions = attempt.getQuestions().isEmpty() ? 10 : attempt.getQuestions().size();
@@ -200,6 +230,13 @@ public class AttemptResource {
             row.put("choices", q.getChoices());
             row.put("selectedChoiceId", item != null ? item.getChoiceId() : null);
             row.put("correctChoiceId", q.getCorrectChoiceId());
+            row.put("answerType", q.getAnswerType());
+            if (q.isShortAnswer()) {
+                row.put("acceptedAnswer", q.getAnswerText());
+                row.put("answerText", item != null ? item.getAnswerText() : null);
+                row.put("feedback", item != null ? item.getFeedback() : null);
+                row.put("correct", item != null && item.isCorrect());
+            }
             row.put("explanation", q.getExplanation());
             reviewDetails.add(row);
         }

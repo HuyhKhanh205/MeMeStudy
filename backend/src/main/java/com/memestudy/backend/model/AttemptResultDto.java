@@ -72,6 +72,15 @@ public class AttemptResultDto {
         public void setChoiceId(Integer choiceId) {
             this.choiceId = choiceId;
         }
+
+        /** Câu tự luận ngắn: học sinh gõ gì, AI nhận xét gì */
+        private String answerText;
+        private String feedback;
+
+        public String getAnswerText() { return answerText; }
+        public void setAnswerText(String answerText) { this.answerText = answerText; }
+        public String getFeedback() { return feedback; }
+        public void setFeedback(String feedback) { this.feedback = feedback; }
     }
 
     public AttemptResultDto() {
