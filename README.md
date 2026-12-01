@@ -4,7 +4,7 @@
 
 Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu Kim Thi**.
 
-> **Link chạy thử:** sẽ cập nhật sau khi deploy (xem [kế hoạch deploy](docs/ke-hoach-hoan-thien-va-deploy.md)).
+> **Link chạy thử:** sẽ cập nhật sau khi deploy lên Render + TiDB Cloud (xem [hướng dẫn deploy](docs/deploy-render-tidb.md)).
 > - APK Android: _(link EAS Build)_
 > - Bản web: _(link EAS Hosting)_
 > - Backend: _(https://…/api/health)_
@@ -92,7 +92,7 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
 | Backend (`backend/`) | Java 17, Apache Tomcat 10.1 (nhúng), Jersey (JAX-RS), JWT (jjwt), BCrypt, JDBC |
 | Database (`database/`) | MariaDB (9 bảng, script tạo sẵn kèm dữ liệu mẫu) |
 | AI | Google Gemini (`google-genai`) hoặc Claude (`anthropic-java`). API key chỉ nằm ở backend |
-| Build / deploy | EAS Build (APK), EAS Hosting (web), Docker (backend) |
+| Build / deploy | Docker (backend + bản web trong một image) trên Render, database TiDB Cloud (tương thích MySQL); EAS Build (APK) |
 
 ## Cấu trúc thư mục
 
@@ -118,8 +118,10 @@ MeMeStudy/
 │   ├── ai.local.properties.example
 │   └── db.local.properties.example
 ├── database/memestudy_mariadb.sql   # Tạo bảng + dữ liệu mẫu
-├── docs/                     # Báo cáo, kế hoạch, tài liệu AI
-└── Dockerfile                # Đóng gói backend để deploy
+├── docs/                     # Báo cáo, kế hoạch, hướng dẫn deploy, tài liệu AI
+├── scripts/                  # demo-online.ps1, chuyen-du-lieu-len-tidb.ps1
+├── Dockerfile                # Đóng gói backend + bản web để deploy
+└── render.yaml               # Blueprint của Render
 ```
 
 ## Chạy nhanh (chế độ mock, không cần backend)
@@ -164,7 +166,7 @@ mvn compile exec:java
 **Cách 3 – Docker** (thư mục gốc repo; cần tự đặt các biến ở mục [Biến môi trường](#biến-môi-trường)):
 
 ```powershell
-docker build -t memestudy-api .
+docker build -t memestudy .
 ```
 
 Backend chạy ở `http://localhost:8080/api`. Kiểm tra bằng `http://localhost:8080/api/health`: nếu có `"database": "connected"` là đã nối được MariaDB, còn `"in-memory"` nghĩa là chưa nối được và dữ liệu chỉ lưu tạm.
@@ -284,7 +286,7 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | PUT / POST | `/admin/seasons/{id}`, `/admin/seasons/{id}/activate` | (Quản trị) Sửa đợt / chọn đợt đang diễn ra |
 | PUT | `/admin/rounds/{id}` | (Quản trị) Sửa vòng, `locked` = tạm khoá với mọi học sinh |
 | GET | `/admin/audit` | (Quản trị) Nhật ký thao tác `?action=&actorId=&before=&limit=` |
-| POST | `/media` | Giáo viên tải ảnh (≤ 3 MB) / audio (≤ 10 MB) dạng base64 → `{ url: "media:<id>" }`. Backend nhận dạng loại file theo nội dung |
+| POST | `/media` | Giáo viên tải ảnh (≤ 3 MB) / audio (≤ 5 MB) dạng base64 → `{ url: "media:<id>" }`. Backend nhận dạng loại file theo nội dung |
 | GET | `/media/{id}` | Trả file ảnh / audio (không cần token, hỗ trợ `Range` để tua audio) |
 | POST | `/exams/import` | Gửi file đề (base64), AI tách câu hỏi, trả bản nháp |
 | POST | `/exams/generate` | Gemini soạn đề theo chủ đề `{ topic, count, level?, listening?, notes? }` → bản nháp |
@@ -292,9 +294,9 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 
 ## Build & deploy
 
-Chi tiết từng bước: [docs/ke-hoach-hoan-thien-va-deploy.md](docs/ke-hoach-hoan-thien-va-deploy.md). Tóm tắt:
+Hướng dẫn từng bước: [docs/deploy-render-tidb.md](docs/deploy-render-tidb.md). Tóm tắt:
 
-- **Backend:** build từ `Dockerfile` ở gốc repo trên dịch vụ có HTTPS (Railway / Render), dùng MariaDB và đặt các biến ở mục [Biến môi trường](#biến-môi-trường).
+- **Web + API (miễn phí, lâu dài):** Render build `Dockerfile` ở gốc repo (bản web Expo + backend trong một image) theo `render.yaml`; database là **TiDB Cloud Starter** (tương thích MySQL, kết nối TLS). Chép dữ liệu đang có ở máy lên TiDB bằng `.\scripts\chuyen-du-lieu-len-tidb.ps1`. Gói free của Render ngủ sau 15 phút không dùng, lần mở đầu chờ khoảng 1 phút.
 - **APK Android:**
   1. Sửa `EXPO_PUBLIC_API_URL` trong `frontend/eas.json` thành địa chỉ backend.
   2. Đăng nhập: `npx eas-cli@latest login`.
@@ -302,7 +304,7 @@ Chi tiết từng bước: [docs/ke-hoach-hoan-thien-va-deploy.md](docs/ke-hoach
   4. EAS trả về link và mã QR để tải APK.
 
   Profile `demo-mock` build ra APK chạy dữ liệu giả, dùng làm bản dự phòng.
-- **Bản web:** chạy `npx expo export --platform web --clear` rồi `npx eas-cli@latest deploy --prod`.
+- **Bản web:** đã nằm trong image Render (mở link service là dùng được). Muốn đặt riêng trên EAS Hosting: `npx expo export --platform web --clear` rồi `npx eas-cli@latest deploy --prod`.
 
 ## Demo online từ máy tính (dùng được trên iPhone)
 

@@ -22,9 +22,12 @@ public final class MediaStore {
     public static final String KIND_IMAGE = "IMAGE";
     public static final String KIND_AUDIO = "AUDIO";
 
-    /** Ảnh tối đa 3 MB, audio tối đa 10 MB (đoạn nghe vài phút dạng mp3/m4a). */
+    /**
+     * Ảnh tối đa 3 MB, audio tối đa 5 MB (mp3 ~5 phút). File lưu trong một dòng của bảng question_media:
+     * TiDB (bản deploy) từ chối dòng lớn hơn 6 MB, nên audio không được vượt mức này.
+     */
     public static final int MAX_IMAGE_BYTES = 3 * 1024 * 1024;
-    public static final int MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+    public static final int MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 
     private static final Pattern MEDIA_REF = Pattern.compile("^media:(\\d{1,9})$");
 

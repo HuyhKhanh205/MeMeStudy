@@ -385,6 +385,8 @@ step1_test --quick  7/9  (2 trường hợp "nộp trễ" cần chờ 95 giây, 
 
 ## 3. Kế hoạch deploy
 
+> **Cập nhật 01/12/2026:** đã chọn **Render (web + API, gói free) + TiDB Cloud Starter (database)** — làm theo [deploy-render-tidb.md](deploy-render-tidb.md). Phần dưới là kế hoạch ban đầu, giữ lại để tham khảo.
+
 ### 3.1. Kiến trúc mục tiêu
 
 ```
