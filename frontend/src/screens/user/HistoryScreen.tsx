@@ -22,9 +22,11 @@ import type { UserStackParamList } from '../../navigation/types';
 import {
   getRoundRank,
   getRuntimeAttempts,
+  roundExamsOf,
   seasons,
   subscribeToStore,
   syncUserDataFromBackend,
+  teacherAssignments,
   type ExamAttempt,
   type Season,
 } from '../../services/mock/data';
@@ -40,14 +42,348 @@ function formatDateTime(iso: string): string {
   }
 }
 
+/** Một bài của vòng: lần làm chính thức (nếu có) + các lần ôn tập. */
+interface RoundExamEntry {
+  examId: number;
+  examOrder: number;
+  examTitle: string;
+  official: ExamAttempt | null;
+  practices: ExamAttempt[];
+}
+
 interface GroupedRound {
+  kind: 'round';
+  key: string;
   roundId: number;
   roundTitle: string;
-  seasonId: string;
-  exams: ExamAttempt[];
+  exams: RoundExamEntry[];
+  /** Số bài chính thức của vòng (thường là 3) */
+  totalExams: number;
+  doneCount: number;
   roundScore: number;
   latestDate: string;
 }
+
+/** Một đề giáo viên giao: mọi lần làm (chính thức + ôn tập), mới nhất trước. */
+interface AssignedGroup {
+  kind: 'assigned';
+  key: string;
+  examId: number;
+  examTitle: string;
+  /** Đề giao trùng với một bài của vòng thi (vd "Bài 1 · Vòng 02") — bài đó vẫn tính điểm vòng */
+  alsoRoundExam: string | null;
+  attempts: ExamAttempt[];
+  officialCount: number;
+  /** Điểm cao nhất trong các lần chính thức đã công bố; null = chưa có điểm công bố */
+  bestScore: number | null;
+  hasComment: boolean;
+  latestDate: string;
+}
+
+type HistoryItem = GroupedRound | AssignedGroup;
+type HistoryTab = 'rounds' | 'assigned';
+
+const timeOf = (iso: string) => {
+  const t = new Date(iso).getTime();
+  return Number.isNaN(t) ? 0 : t;
+};
+const isPracticeAttempt = (a: ExamAttempt) => a.mode === 'practice';
+
+/** Nhóm bài làm của vòng thi (bỏ đề giáo viên giao) theo vòng → theo bài. */
+function groupRounds(attempts: ExamAttempt[], seasonId: string): GroupedRound[] {
+  const list = attempts
+    .filter((a) => a.examOrder > 0 && a.seasonId === seasonId)
+    .sort((x, y) => timeOf(x.submittedAt) - timeOf(y.submittedAt));
+  const groups: GroupedRound[] = [];
+  for (const a of list) {
+    let g = groups.find((x) => x.roundId === a.roundId);
+    if (!g) {
+      g = {
+        kind: 'round',
+        key: `r-${a.roundId}`,
+        roundId: a.roundId,
+        roundTitle: a.roundTitle,
+        exams: [],
+        totalExams: roundExamsOf(a.roundId).length || 3,
+        doneCount: 0,
+        roundScore: 0,
+        latestDate: a.submittedAt,
+      };
+      groups.push(g);
+    }
+    if (timeOf(a.submittedAt) > timeOf(g.latestDate)) g.latestDate = a.submittedAt;
+    let e = g.exams.find((x) => x.examId === a.examId);
+    if (!e) {
+      e = {
+        examId: a.examId,
+        examOrder: a.examOrder,
+        examTitle: a.examTitle,
+        official: null,
+        practices: [],
+      };
+      g.exams.push(e);
+    }
+    // Bài của vòng tính một lần chính thức — lần sớm nhất; các lần còn lại là ôn tập
+    if (!isPracticeAttempt(a) && !e.official) e.official = a;
+    else e.practices.push(a);
+  }
+  for (const g of groups) {
+    g.exams.sort((x, y) => x.examOrder - y.examOrder);
+    let done = 0;
+    let total = 0;
+    for (const e of g.exams) {
+      if (!e.official) continue;
+      done += 1;
+      // Điểm vòng = cộng các bài chính thức đã công bố điểm
+      if (!e.official.scoreHidden) total += e.official.score;
+    }
+    g.doneCount = done;
+    g.roundScore = total;
+  }
+  return groups.sort((x, y) => x.roundId - y.roundId);
+}
+
+/**
+ * Nhóm bài làm đề giáo viên giao theo từng đề (mọi đợt), đề làm gần nhất lên trước.
+ * "Đề được giao" = đề giáo viên tạo (examOrder 0) + đề có trong danh sách giao của học sinh (trang chủ) —
+ * kể cả khi thầy cô giao một bài của vòng thi (bài đó hiện ở cả hai tab).
+ */
+function groupAssigned(attempts: ExamAttempt[]): AssignedGroup[] {
+  const assignedTitle = new Map(teacherAssignments.map((t) => [t.examId, t.title]));
+  const groups: AssignedGroup[] = [];
+  for (const a of attempts.filter((x) => x.examOrder === 0 || assignedTitle.has(x.examId))) {
+    let g = groups.find((x) => x.examId === a.examId);
+    if (!g) {
+      g = {
+        kind: 'assigned',
+        key: `e-${a.examId}`,
+        examId: a.examId,
+        examTitle: assignedTitle.get(a.examId) ?? a.examTitle,
+        alsoRoundExam:
+          a.examOrder > 0 ? `Bài ${a.examOrder} · ${a.roundTitle.replace(/\s+—.*$/, '')}` : null,
+        attempts: [],
+        officialCount: 0,
+        bestScore: null,
+        hasComment: false,
+        latestDate: a.submittedAt,
+      };
+      groups.push(g);
+    }
+    g.attempts.push(a);
+    if (timeOf(a.submittedAt) > timeOf(g.latestDate)) g.latestDate = a.submittedAt;
+  }
+  for (const g of groups) {
+    g.attempts.sort((x, y) => timeOf(y.submittedAt) - timeOf(x.submittedAt));
+    const official = g.attempts.filter((a) => !isPracticeAttempt(a));
+    g.officialCount = official.length;
+    const shown = official.filter((a) => !a.scoreHidden).map((a) => a.score);
+    g.bestScore = shown.length ? Math.max(...shown) : null;
+    g.hasComment = g.attempts.some((a) => !!a.teacherComment);
+  }
+  return groups.sort((x, y) => timeOf(y.latestDate) - timeOf(x.latestDate));
+}
+
+/** "Lần 1", "Lần 2"… theo thứ tự thời gian (chỉ tính lần chính thức); lần ôn tập ghi "Ôn tập". */
+function attemptLabel(g: AssignedGroup, a: ExamAttempt): string {
+  if (isPracticeAttempt(a)) return 'Ôn tập';
+  const official = g.attempts
+    .filter((x) => !isPracticeAttempt(x))
+    .sort((x, y) => timeOf(x.submittedAt) - timeOf(y.submittedAt));
+  return `Lần ${official.findIndex((x) => x.id === a.id) + 1}`;
+}
+
+function attemptMeta(a: ExamAttempt): string {
+  const result = a.scoreHidden
+    ? `${a.totalQuestions} câu`
+    : `Đúng ${a.correctCount}/${a.totalQuestions} câu`;
+  return `${result} · ${formatDateTime(a.submittedAt)}`;
+}
+
+function ScoreTag({ attempt }: { attempt: ExamAttempt }) {
+  const practice = isPracticeAttempt(attempt);
+  return (
+    <View style={[styles.examScoreTag, practice && styles.practiceScoreTag]}>
+      <Text style={[styles.examScoreValue, practice && styles.practiceScoreValue]}>
+        {attempt.scoreHidden ? 'Chờ công bố' : `${attempt.score}/100 đ`}
+      </Text>
+      <Ionicons name="chevron-forward" size={14} color={practice ? '#16a34a' : '#1d4ed8'} />
+    </View>
+  );
+}
+
+function RoundCard({
+  item,
+  open,
+  onToggle,
+  onOpenAttempt,
+}: {
+  item: GroupedRound;
+  open: boolean;
+  onToggle: () => void;
+  onOpenAttempt: (a: ExamAttempt) => void;
+}) {
+  const finished = item.doneCount >= item.totalExams;
+  const good = finished && item.roundScore >= item.totalExams * 60;
+  const rank = getRoundRank(item.roundScore);
+  return (
+    <View style={styles.roundCardBox}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        style={styles.roundHeaderRow}
+      >
+        <EmojiBadge name={good ? 'trophy' : 'memo'} tone={good ? 'cream' : 'mint'} size={46} />
+        <View style={styles.roundMainInfo}>
+          <Text style={styles.roundTitle} numberOfLines={1}>
+            {item.roundTitle}
+          </Text>
+          <Text style={styles.roundSub}>
+            {item.doneCount}/{item.totalExams} bài · {formatDateTime(item.latestDate)}
+          </Text>
+        </View>
+        <View style={styles.roundScoreCol}>
+          <Text style={styles.roundScoreNumber}>{item.roundScore}</Text>
+          <Text style={styles.roundScoreLabel}>/{item.totalExams * 100} điểm vòng</Text>
+          {finished && item.totalExams === 3 && (
+            <View style={[styles.rankTag, { backgroundColor: rank.color + '20' }]}>
+              <Text style={[styles.rankTagText, { color: rank.color }]}>{rank.label}</Text>
+            </View>
+          )}
+        </View>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color="#64748b" />
+      </Pressable>
+
+      {open && (
+        <View style={styles.examsList}>
+          <View style={styles.divider} />
+          <Text style={styles.examsSubTitle}>Điểm từng bài (bấm vào bài để xem lại):</Text>
+          {item.exams.map((e) => {
+            const main = e.official ?? e.practices[e.practices.length - 1];
+            return (
+              <Pressable
+                key={e.examId}
+                accessibilityRole="button"
+                onPress={() => onOpenAttempt(main)}
+                style={({ pressed }) => [styles.examRow, pressed && { backgroundColor: '#e2e8f0' }]}
+              >
+                <View style={styles.examLeft}>
+                  <View style={styles.examOrderBadge}>
+                    <Text style={styles.examOrderText}>{e.examOrder}</Text>
+                  </View>
+                  <View style={styles.examDetail}>
+                    <Text style={styles.examTitle}>{e.examTitle}</Text>
+                    <Text style={styles.examMeta}>
+                      {e.official ? attemptMeta(e.official) : 'Chưa làm chính thức'}
+                      {e.practices.length ? ` · ôn tập ${e.practices.length} lần` : ''}
+                    </Text>
+                  </View>
+                </View>
+                <ScoreTag attempt={main} />
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+function AssignedCard({
+  item,
+  open,
+  onToggle,
+  onOpenAttempt,
+}: {
+  item: AssignedGroup;
+  open: boolean;
+  onToggle: () => void;
+  onOpenAttempt: (a: ExamAttempt) => void;
+}) {
+  const practiceCount = item.attempts.length - item.officialCount;
+  return (
+    <View style={[styles.roundCardBox, styles.assignedCardBox]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        style={styles.roundHeaderRow}
+      >
+        <EmojiBadge name="clipboard" tone="sky" size={46} />
+        <View style={styles.roundMainInfo}>
+          <Text style={styles.roundTitle} numberOfLines={2}>
+            {item.examTitle}
+          </Text>
+          <Text style={styles.roundSub}>
+            {item.officialCount} lần làm
+            {practiceCount > 0 ? ` · ${practiceCount} lần ôn tập` : ''} ·{' '}
+            {formatDateTime(item.latestDate)}
+          </Text>
+          {item.alsoRoundExam ? (
+            <Text style={styles.roundSub}>🏆 Cũng là {item.alsoRoundExam} (tính điểm vòng)</Text>
+          ) : null}
+          {item.hasComment && (
+            <View style={styles.commentHint}>
+              <Ionicons name="chatbubble-ellipses" size={12} color="#7c3aed" />
+              <Text style={styles.commentHintText}>Có nhận xét của thầy cô</Text>
+            </View>
+          )}
+        </View>
+        <View style={styles.roundScoreCol}>
+          <Text style={[styles.roundScoreNumber, styles.assignedScoreNumber]}>
+            {item.bestScore ?? '—'}
+          </Text>
+          <Text style={styles.roundScoreLabel}>
+            {item.bestScore == null ? 'chờ công bố' : '/100 cao nhất'}
+          </Text>
+        </View>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color="#64748b" />
+      </Pressable>
+
+      {open && (
+        <View style={styles.examsList}>
+          <View style={styles.divider} />
+          <Text style={styles.examsSubTitle}>Các lần làm (bấm để xem lại):</Text>
+          {item.attempts.map((a) => {
+            const practice = isPracticeAttempt(a);
+            return (
+              <Pressable
+                key={a.id}
+                accessibilityRole="button"
+                onPress={() => onOpenAttempt(a)}
+                style={({ pressed }) => [styles.examRow, pressed && { backgroundColor: '#e2e8f0' }]}
+              >
+                <View style={styles.examLeft}>
+                  <View style={[styles.attemptBadge, practice && styles.attemptBadgePractice]}>
+                    <Text
+                      style={[styles.attemptBadgeText, practice && styles.attemptBadgeTextPractice]}
+                    >
+                      {attemptLabel(item, a)}
+                    </Text>
+                  </View>
+                  <View style={styles.examDetail}>
+                    <Text style={styles.examMeta}>{attemptMeta(a)}</Text>
+                    {a.teacherComment ? (
+                      <Text style={styles.commentPreview} numberOfLines={2}>
+                        💬 {a.teacherComment}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+                <ScoreTag attempt={a} />
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const TYPE_TABS = [
+  { value: 'rounds', label: 'Vòng thi', icon: 'trophy' },
+  { value: 'assigned', label: 'Đề được giao', icon: 'document-text' },
+] as const;
 
 export default function HistoryScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<UserStackParamList>>();
@@ -59,11 +395,11 @@ export default function HistoryScreen() {
       ? Math.floor((maxContainerWidth - spacing.md * 2 - 12 * (columns - 1)) / columns)
       : undefined;
 
-  const [selectedSeasonId, setSelectedSeasonId] = useState<string>('2026-2027');
+  const [tab, setTab] = useState<HistoryTab>('rounds');
+  // null = đợt đang diễn ra (lấy theo dữ liệu máy chủ, không ghi cứng mã đợt)
+  const [pickedSeasonId, setPickedSeasonId] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<ExamAttempt[]>(getRuntimeAttempts());
-  const [expandedRoundIds, setExpandedRoundIds] = useState<Record<number, boolean>>({
-    1: true,
-  });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [refreshing, setRefreshing] = useState(false);
 
   // Ẩn thanh header mặc định của Tab để hiển thị trọn vẹn nền trời của Home.png
@@ -89,44 +425,21 @@ export default function HistoryScreen() {
     setRefreshing(false);
   };
 
-  const selectedSeason: Season =
+  const activeSeasonId = seasons.find((s) => s.status === 'ACTIVE')?.id ?? seasons[0]?.id ?? '';
+  const selectedSeasonId = pickedSeasonId ?? activeSeasonId;
+  const selectedSeason: Season | undefined =
     seasons.find((s) => s.id === selectedSeasonId) ?? seasons[0];
 
-  // Lọc các attempt thuộc đợt đang chọn
-  const seasonAttempts = attempts.filter((a) => a.seasonId === selectedSeasonId);
+  const groupedRounds = groupRounds(attempts, selectedSeasonId);
+  const assignedGroups = groupAssigned(attempts);
+  const items: HistoryItem[] = tab === 'rounds' ? groupedRounds : assignedGroups;
+  const counts: Record<HistoryTab, number> = {
+    rounds: groupedRounds.length,
+    assigned: assignedGroups.length,
+  };
 
-  // Nhóm attempts theo từng vòng thi
-  const groupedRounds: GroupedRound[] = [];
-  for (const a of seasonAttempts) {
-    let group = groupedRounds.find((g) => g.roundId === a.roundId);
-    if (!group) {
-      group = {
-        roundId: a.roundId,
-        roundTitle: a.roundTitle,
-        seasonId: a.seasonId,
-        exams: [],
-        roundScore: 0,
-        latestDate: a.submittedAt,
-      };
-      groupedRounds.push(group);
-    }
-    // Tránh trùng bài thi nếu đã làm lại
-    if (!group.exams.some((e) => e.examId === a.examId)) {
-      group.exams.push(a);
-    }
-  }
-
-  // Tính điểm vòng = cộng từ 3 bài thi (thang điểm tối đa 300)
-  for (const group of groupedRounds) {
-    group.exams.sort((x, y) => x.examOrder - y.examOrder);
-    // Chỉ cộng 3 bài của vòng (bỏ đề giáo viên giao — examOrder 0) và bài chưa công bố điểm
-    group.roundScore = group.exams
-      .filter((e) => e.examOrder > 0 && !e.scoreHidden)
-      .reduce((acc, curr) => acc + curr.score, 0);
-  }
-
-  const toggleExpand = (roundId: number) => {
-    setExpandedRoundIds((prev) => ({ ...prev, [roundId]: !prev[roundId] }));
+  const toggleExpand = (key: string, open: boolean) => {
+    setExpanded((prev) => ({ ...prev, [key]: !open }));
   };
 
   // Mở màn hình xem lại kết quả bài thi (không chấm lại, không cho thi lại bài đã xong)
@@ -138,6 +451,7 @@ export default function HistoryScreen() {
         roundTitle: attempt.roundTitle,
         examId: attempt.examId,
         examOrder: attempt.examOrder,
+        mode: attempt.mode,
         score: attempt.score,
         correctCount: attempt.correctCount,
         totalQuestions: attempt.totalQuestions,
@@ -146,6 +460,7 @@ export default function HistoryScreen() {
         reviewHidden: attempt.reviewHidden,
         scoreAvailableAt: attempt.scoreAvailableAt,
         reviewAvailableAt: attempt.reviewAvailableAt,
+        teacherComment: attempt.teacherComment ?? null,
         review: attempt.review?.map((r) => ({
           questionId: r.questionId,
           correct: r.correct,
@@ -157,13 +472,16 @@ export default function HistoryScreen() {
     });
   };
 
-  // Thống kê đợt: đồng bộ trực tiếp với danh sách vòng đã thi để số liệu luôn khớp 100%
-  const totalRoundsParticipated = groupedRounds.length;
-
-  // Điểm cao nhất tính theo điểm vòng thực tế (thang điểm 300)
-  const highestScore = groupedRounds.length
-    ? `${Math.max(...groupedRounds.map((g) => g.roundScore))}/300`
-    : '0/300';
+  // Thống kê tab Vòng thi (thang 300) và tab Đề được giao (thang 100)
+  const highestRoundScore = groupedRounds.length
+    ? Math.max(...groupedRounds.map((g) => g.roundScore))
+    : 0;
+  const assignedBest = assignedGroups
+    .map((g) => g.bestScore)
+    .filter((x): x is number => x != null);
+  const assignedAverage = assignedBest.length
+    ? Math.round(assignedBest.reduce((a, b) => a + b, 0) / assignedBest.length)
+    : null;
 
   return (
     <ImageBackground
@@ -171,12 +489,12 @@ export default function HistoryScreen() {
       style={styles.container}
       resizeMode="cover"
     >
-      <FlatList
-        key={`history-grid-${columns}`}
-        data={groupedRounds}
+      <FlatList<HistoryItem>
+        key={`history-${tab}-${columns}`}
+        data={items}
         numColumns={columns}
         columnWrapperStyle={columns > 1 ? styles.columnWrapper : undefined}
-        keyExtractor={(item) => String(item.roundId)}
+        keyExtractor={(item) => item.key}
         contentContainerStyle={[
           styles.list,
           {
@@ -199,84 +517,137 @@ export default function HistoryScreen() {
               />
             </XStack>
 
-            {/* 1. Bộ lọc chọn đợt thi (Season Filter Tabs) */}
-            <View style={styles.seasonTabsRow}>
-              {seasons.map((season) => {
-                const isSelected = season.id === selectedSeasonId;
-                const isArchived = season.status === 'ARCHIVED';
-
+            {/* Chọn loại bài: vòng thi / đề giáo viên giao */}
+            <View style={styles.typeTabsRow} accessibilityRole="tablist">
+              {TYPE_TABS.map((t) => {
+                const active = tab === t.value;
                 return (
                   <Pressable
-                    key={season.id}
-                    accessibilityRole="button"
-                    onPress={() => setSelectedSeasonId(season.id)}
-                    style={[styles.seasonTab, isSelected && styles.seasonTabActive]}
+                    key={t.value}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setTab(t.value)}
+                    style={[styles.typeTab, active && styles.typeTabActive]}
                   >
-                    <Text
-                      style={[styles.seasonTabText, isSelected && styles.seasonTabTextActive]}
-                    >
-                      {season.name.replace('Đợt thi ', '')}
+                    <Ionicons name={t.icon} size={16} color={active ? '#ffffff' : '#1d4ed8'} />
+                    <Text style={[styles.typeTabText, active && styles.typeTabTextActive]}>
+                      {t.label}
                     </Text>
-                    <View
-                      style={[
-                        styles.seasonStatusTag,
-                        isSelected ? styles.statusTagWhite : styles.statusTagGray,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.statusTagText,
-                          isSelected ? styles.statusTagTextSelected : styles.statusTagTextDefault,
-                        ]}
-                      >
-                        {isArchived ? 'Đã kết thúc' : 'Đang diễn ra'}
-                      </Text>
+                    <View style={[styles.typeTabCount, active && styles.typeTabCountActive]}>
+                      <Text style={styles.typeTabCountText}>{counts[t.value]}</Text>
                     </View>
                   </Pressable>
                 );
               })}
             </View>
 
-            {/* 2. Tổng quan đợt đang chọn */}
-            <View style={styles.overviewBox}>
-              <View style={styles.overviewTop}>
-                <View style={styles.overviewTitleCol}>
-                  <Text style={styles.overviewTitle}>{selectedSeason.name}</Text>
-                  <Text style={styles.overviewDates}>
-                    {selectedSeason.startDate} – {selectedSeason.endDate}
-                  </Text>
+            {tab === 'rounds' ? (
+              <>
+                {/* Bộ lọc đợt thi (chỉ áp dụng cho vòng thi) */}
+                <View style={styles.seasonTabsRow}>
+                  {seasons.map((season) => {
+                    const isSelected = season.id === selectedSeasonId;
+                    const isArchived = season.status === 'ARCHIVED';
+                    return (
+                      <Pressable
+                        key={season.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
+                        onPress={() => setPickedSeasonId(season.id)}
+                        style={[styles.seasonTab, isSelected && styles.seasonTabActive]}
+                      >
+                        <Text
+                          style={[styles.seasonTabText, isSelected && styles.seasonTabTextActive]}
+                        >
+                          {season.name.replace('Đợt thi ', '')}
+                        </Text>
+                        <View
+                          style={[
+                            styles.seasonStatusTag,
+                            isSelected ? styles.statusTagWhite : styles.statusTagGray,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusTagText,
+                              isSelected
+                                ? styles.statusTagTextSelected
+                                : styles.statusTagTextDefault,
+                            ]}
+                          >
+                            {isArchived ? 'Đã kết thúc' : 'Đang diễn ra'}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
                 </View>
 
-                {selectedSeason.status === 'ARCHIVED' && (
-                  <View style={styles.archiveNoticeBadge}>
-                    <Ionicons name="archive-outline" size={14} color="#64748b" />
-                    <Text style={styles.archiveNoticeText}>Lưu trữ</Text>
+                {selectedSeason && (
+                  <View style={styles.overviewBox}>
+                    <View style={styles.overviewTop}>
+                      <View style={styles.overviewTitleCol}>
+                        <Text style={styles.overviewTitle}>{selectedSeason.name}</Text>
+                        <Text style={styles.overviewDates}>
+                          {selectedSeason.startDate} – {selectedSeason.endDate}
+                        </Text>
+                      </View>
+                      {selectedSeason.status === 'ARCHIVED' && (
+                        <View style={styles.archiveNoticeBadge}>
+                          <Ionicons name="archive-outline" size={14} color="#64748b" />
+                          <Text style={styles.archiveNoticeText}>Lưu trữ</Text>
+                        </View>
+                      )}
+                    </View>
+                    <View style={styles.overviewStatsRow}>
+                      <View style={styles.statBox}>
+                        <Text style={styles.statLabel}>Vòng đã tham gia</Text>
+                        <Text style={styles.statValue}>{groupedRounds.length} vòng</Text>
+                      </View>
+                      <View style={styles.statDivider} />
+                      <View style={styles.statBox}>
+                        <Text style={styles.statLabel}>Điểm vòng cao nhất</Text>
+                        <Text style={styles.statValueHighlight}>{highestRoundScore}/300</Text>
+                      </View>
+                    </View>
+                    {selectedSeason.status === 'ARCHIVED' && (
+                      <Text style={styles.archiveHelp}>
+                        Đợt thi này đã kết thúc. Bạn có thể bấm vào từng bài để xem lại chi tiết
+                        bài làm.
+                      </Text>
+                    )}
                   </View>
                 )}
-              </View>
-
-              <View style={styles.overviewStatsRow}>
-                <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>Vòng đã tham gia</Text>
-                  <Text style={styles.statValue}>{totalRoundsParticipated} vòng</Text>
+              </>
+            ) : (
+              <View style={styles.overviewBox}>
+                <View style={styles.overviewTitleCol}>
+                  <Text style={styles.overviewTitle}>Đề kiểm tra thầy cô giao</Text>
+                  <Text style={styles.overviewDates}>
+                    Gồm mọi đợt thi · đề riêng của thầy cô không tính điểm vòng
+                  </Text>
                 </View>
-                <View style={styles.statDivider} />
-                <View style={styles.statBox}>
-                  <Text style={styles.statLabel}>Điểm cao nhất</Text>
-                  <Text style={styles.statValueHighlight}>{highestScore}</Text>
+                <View style={styles.overviewStatsRow}>
+                  <View style={styles.statBox}>
+                    <Text style={styles.statLabel}>Đề đã làm</Text>
+                    <Text style={styles.statValue}>{assignedGroups.length} đề</Text>
+                  </View>
+                  <View style={styles.statDivider} />
+                  <View style={styles.statBox}>
+                    <Text style={styles.statLabel}>Điểm trung bình</Text>
+                    <Text style={styles.statValueHighlight}>
+                      {assignedAverage == null ? '—' : `${assignedAverage}/100`}
+                    </Text>
+                  </View>
                 </View>
               </View>
-
-              {selectedSeason.status === 'ARCHIVED' && (
-                <Text style={styles.archiveHelp}>
-                  Đợt thi này đã kết thúc. Bạn có thể bấm vào từng bài để xem lại chi tiết bài làm.
-                </Text>
-              )}
-            </View>
+            )}
 
             <View style={styles.listSectionHeader}>
               <Text style={styles.listSectionTitle}>
-                Danh sách vòng đã thi ({groupedRounds.length}):
+                {tab === 'rounds'
+                  ? `Vòng đã thi (${groupedRounds.length}):`
+                  : `Đề đã làm (${assignedGroups.length}):`}
               </Text>
             </View>
           </YStack>
@@ -284,120 +655,50 @@ export default function HistoryScreen() {
         ListEmptyComponent={
           <View style={styles.emptyCard}>
             <Emoji name="owl" size={84} />
-            <Text style={styles.emptyText}>Bạn chưa có bài làm nào trong đợt này.</Text>
+            <Text style={styles.emptyText}>
+              {tab === 'rounds'
+                ? 'Bạn chưa làm bài vòng thi nào trong đợt này.'
+                : 'Bạn chưa làm đề nào thầy cô giao.'}
+            </Text>
             <Text style={styles.emptySub}>
-              Hãy bắt đầu tham gia các vòng thi để tích lũy điểm và huy hiệu nhé!
+              {tab === 'rounds'
+                ? 'Hãy bắt đầu tham gia các vòng thi để tích lũy điểm và huy hiệu nhé!'
+                : 'Đề thầy cô giao hiện ở Trang chủ, mục “Đề kiểm tra giáo viên giao”.'}
             </Text>
             <Pressable
               accessibilityRole="button"
-              onPress={() => (navigation as any).navigate('RoundList')}
+              onPress={() => (navigation as any).navigate(tab === 'rounds' ? 'RoundList' : 'Home')}
               style={styles.exploreBtn}
             >
-              <Text style={styles.exploreBtnText}>Khám phá vòng thi ngay →</Text>
+              <Text style={styles.exploreBtnText}>
+                {tab === 'rounds' ? 'Khám phá vòng thi ngay →' : 'Về Trang chủ →'}
+              </Text>
             </Pressable>
           </View>
         }
         renderItem={({ item, index }) => {
-          const isExpanded = !!expandedRoundIds[item.roundId];
-
+          // Mặc định mở thẻ đầu tiên của mỗi tab
+          const open = expanded[item.key] ?? index === 0;
           return (
             <Animated.View
               entering={listEntering(index)}
               style={[styles.gridItem, maxItemWidth != null && { maxWidth: maxItemWidth }]}
             >
-              <View style={styles.roundCardBox}>
-                {/* Header vòng */}
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => toggleExpand(item.roundId)}
-                  style={styles.roundHeaderRow}
-                >
-                  <EmojiBadge
-                    name={item.exams.length === 3 && item.roundScore >= 180 ? 'trophy' : 'memo'}
-                    tone={item.exams.length === 3 && item.roundScore >= 180 ? 'cream' : 'mint'}
-                    size={46}
-                  />
-
-                  <View style={styles.roundMainInfo}>
-                    <Text style={styles.roundTitle} numberOfLines={1}>
-                      {item.roundTitle}
-                    </Text>
-                    <Text style={styles.roundSub}>
-                      {item.exams.length}/3 bài thi · Ngày {formatDateTime(item.latestDate)}
-                    </Text>
-                  </View>
-
-                  <View style={styles.roundScoreCol}>
-                    <Text style={styles.roundScoreNumber}>{item.roundScore}</Text>
-                    <Text style={styles.roundScoreLabel}>/300 điểm vòng</Text>
-                    {item.exams.length === 3 && (
-                      <View
-                        style={[
-                          styles.rankTag,
-                          { backgroundColor: getRoundRank(item.roundScore).color + '20' },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.rankTagText,
-                            { color: getRoundRank(item.roundScore).color },
-                          ]}
-                        >
-                          {getRoundRank(item.roundScore).label}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  <Ionicons
-                    name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                    size={18}
-                    color="#64748b"
-                  />
-                </Pressable>
-
-                {/* Danh sách các bài thi thuộc vòng khi mở rộng */}
-                {isExpanded && (
-                  <View style={styles.examsList}>
-                    <View style={styles.divider} />
-                    <Text style={styles.examsSubTitle}>
-                      Điểm chi tiết từng bài (Bấm vào bài để xem lại):
-                    </Text>
-
-                    {item.exams.map((examAttempt) => (
-                      <Pressable
-                        key={examAttempt.id}
-                        accessibilityRole="button"
-                        onPress={() => handleViewAttemptDetail(examAttempt)}
-                        style={({ pressed }) => [
-                          styles.examRow,
-                          pressed && { backgroundColor: '#e2e8f0' },
-                        ]}
-                      >
-                        <View style={styles.examLeft}>
-                          <View style={styles.examOrderBadge}>
-                            <Text style={styles.examOrderText}>{examAttempt.examOrder}</Text>
-                          </View>
-                          <View style={styles.examDetail}>
-                            <Text style={styles.examTitle}>{examAttempt.examTitle}</Text>
-                            <Text style={styles.examMeta}>
-                              {examAttempt.scoreHidden ? `${examAttempt.totalQuestions} câu` : `Đúng ${examAttempt.correctCount}/${examAttempt.totalQuestions} câu`} ·{' '}
-                              {formatDateTime(examAttempt.submittedAt)}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.examScoreTag}>
-                          <Text style={styles.examScoreValue}>
-                            {examAttempt.scoreHidden ? 'Chờ công bố' : `${examAttempt.score}/100 đ`}
-                          </Text>
-                          <Ionicons name="chevron-forward" size={14} color="#1d4ed8" />
-                        </View>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
-              </View>
+              {item.kind === 'round' ? (
+                <RoundCard
+                  item={item}
+                  open={open}
+                  onToggle={() => toggleExpand(item.key, open)}
+                  onOpenAttempt={handleViewAttemptDetail}
+                />
+              ) : (
+                <AssignedCard
+                  item={item}
+                  open={open}
+                  onToggle={() => toggleExpand(item.key, open)}
+                  onOpenAttempt={handleViewAttemptDetail}
+                />
+              )}
             </Animated.View>
           );
         }}
@@ -737,5 +1038,96 @@ const styles = StyleSheet.create({
     fontFamily: gameFonts.bodyExtraBold,
     fontSize: 12,
     color: '#1d4ed8',
+  },
+  typeTabsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: 'rgba(255,255,255,0.55)',
+    padding: 4,
+    borderRadius: 18,
+  },
+  typeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: '#ffffff',
+  },
+  typeTabActive: {
+    backgroundColor: '#1d4ed8',
+    boxShadow: '0px 2px 0px 0px #1e3a8a',
+  },
+  typeTabText: {
+    fontFamily: gameFonts.bodyExtraBold,
+    fontSize: 14,
+    color: '#1d4ed8',
+  },
+  typeTabTextActive: {
+    color: '#ffffff',
+  },
+  typeTabCount: {
+    minWidth: 22,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 10,
+    backgroundColor: '#dbeafe',
+    alignItems: 'center',
+  },
+  typeTabCountActive: {
+    backgroundColor: '#ffffff',
+  },
+  typeTabCountText: {
+    fontFamily: gameFonts.bodyExtraBold,
+    fontSize: 11,
+    color: '#1d4ed8',
+  },
+  assignedCardBox: {
+    borderColor: '#c4b5fd',
+    boxShadow: '0px 4px 0px 0px #a78bfa',
+  },
+  assignedScoreNumber: {
+    color: '#7c3aed',
+  },
+  commentHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  commentHintText: {
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 11,
+    color: '#7c3aed',
+  },
+  commentPreview: {
+    fontFamily: gameFonts.bodyBold,
+    fontSize: 11,
+    color: '#6d28d9',
+  },
+  attemptBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    backgroundColor: '#dbeafe',
+  },
+  attemptBadgePractice: {
+    backgroundColor: '#dcfce7',
+  },
+  attemptBadgeText: {
+    fontFamily: gameFonts.bodyExtraBold,
+    fontSize: 11,
+    color: '#1d4ed8',
+  },
+  attemptBadgeTextPractice: {
+    color: '#15803d',
+  },
+  practiceScoreTag: {
+    backgroundColor: '#f0fdf4',
+  },
+  practiceScoreValue: {
+    color: '#16a34a',
   },
 });

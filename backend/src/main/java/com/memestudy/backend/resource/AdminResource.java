@@ -7,7 +7,9 @@ import com.memestudy.backend.model.UserDto;
 import com.memestudy.backend.security.AccountGuard;
 import com.memestudy.backend.store.AdminStore;
 import com.memestudy.backend.store.AuditLog;
+import com.memestudy.backend.store.ExamSettingsStore;
 import com.memestudy.backend.store.InMemoryStore;
+import com.memestudy.backend.store.TeacherStore;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
@@ -20,7 +22,9 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -41,6 +45,8 @@ import java.util.regex.Pattern;
  * PUT  /admin/seasons/{id} { name, startDate, endDate, description? }
  * POST /admin/seasons/{id}/activate         → chọn đợt đang diễn ra
  * PUT  /admin/rounds/{id} { title, description, durationMinutes, locked }
+ * PUT  /admin/rounds/{id}/settings { openAt, closeAt, scorePolicy, reviewPolicy, ..., preventScreenshot, maxLeaves }
+ *      → áp dụng cho mọi bài của vòng
  * GET  /admin/audit?actorId=&action=&before=&limit= → nhật ký thao tác
  * </pre>
  */
@@ -384,6 +390,45 @@ public class AdminResource {
             return ok(AdminStore.seasons());
         } catch (Exception e) {
             return failed("sửa vòng thi", e);
+        }
+    }
+
+    /**
+     * Áp dụng một bộ cài đặt cho MỌI bài của vòng (lịch mở/đóng, xem điểm / xem lại, xáo trộn, ôn tập,
+     * chống gian lận). Tên và thời gian làm của từng bài giữ nguyên; muốn chỉnh riêng một bài thì mở cài đặt bài đó.
+     */
+    @PUT
+    @Path("/rounds/{id:\\d+}/settings")
+    public Response updateRoundSettings(@PathParam("id") int id, ExamResource.SettingsRequest body,
+                                        @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        Response g = guard(authHeader);
+        if (g != null) return g;
+        if (body == null) return error(Response.Status.BAD_REQUEST, "Thiếu dữ liệu cài đặt.");
+        try {
+            List<Map<String, Object>> exams = new ArrayList<>();
+            for (Map<String, Object> e : InMemoryStore.listExams()) {
+                if (((Integer) e.get("roundId")) == id && ((Integer) e.get("order")) > 0) exams.add(e);
+            }
+            if (exams.isEmpty()) return error(Response.Status.NOT_FOUND, "Vòng này chưa có bài nào.");
+            List<ExamSettingsStore.Settings> all = new ArrayList<>();
+            for (Map<String, Object> e : exams) {
+                ExamResource.SettingsCheck c = ExamResource.buildSettings((Integer) e.get("id"), false, body);
+                if (c.error() != null) return c.error();
+                all.add(c.settings());
+            }
+            for (int i = 0; i < exams.size(); i++) {
+                Map<String, Object> e = exams.get(i);
+                TeacherStore.updateExam((Integer) e.get("id"), (String) e.get("title"),
+                        (Integer) e.get("durationMinutes"), all.get(i));
+            }
+            AuditLog.record(ExamResource.currentUser(authHeader), "round.settings", "round", id,
+                    "Cài đặt chung cho " + exams.size() + " bài"
+                            + (Boolean.TRUE.equals(body.getPreventScreenshot()) ? " · chặn chụp màn hình" : "")
+                            + (body.getMaxLeaves() != null && body.getMaxLeaves() > 0
+                                    ? " · tự nộp khi rời app quá " + body.getMaxLeaves() + " lần" : ""));
+            return ok(Map.of("updated", exams.size()));
+        } catch (Exception e) {
+            return failed("lưu cài đặt vòng", e);
         }
     }
 

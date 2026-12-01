@@ -64,6 +64,7 @@ Backend Java 17 (Tomcat 10.1 nhúng + Jersey). Mã nguồn các endpoint: `backe
 | GET / POST | `/admin/seasons` | (Quản trị) Đợt thi + vòng + bài / tạo đợt mới (`copyFrom` để nhân bản vòng) |
 | PUT / POST | `/admin/seasons/{id}`, `/admin/seasons/{id}/activate` | (Quản trị) Sửa đợt / chọn đợt đang diễn ra |
 | PUT | `/admin/rounds/{id}` | (Quản trị) Sửa vòng, `locked` = tạm khoá với mọi học sinh |
+| PUT | `/admin/rounds/{id}/settings` | (Quản trị) Cài đặt chung cho mọi bài của vòng: lịch mở/đóng, xem điểm / xem lại, xáo trộn, ôn tập, chống gian lận (`preventScreenshot`, `maxLeaves`). Bài của vòng luôn hiện, 1 lần làm chính thức |
 | GET | `/admin/audit` | (Quản trị) Nhật ký thao tác `?action=&actorId=&before=&limit=` |
 | POST | `/media` | Giáo viên tải ảnh (≤ 3 MB) / audio (≤ 5 MB) dạng base64 → `{ url: "media:<id>" }`. Backend nhận dạng loại file theo nội dung |
 | GET | `/media/{id}` | Trả file ảnh / audio (không cần token, hỗ trợ `Range` để tua audio) |

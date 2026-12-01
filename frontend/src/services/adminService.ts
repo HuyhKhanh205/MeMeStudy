@@ -1,5 +1,6 @@
 import { ApiError } from '../types/api';
 import type {
+  ExamSettings,
   AccountStatus,
   AdminSeason,
   AdminStats,
@@ -80,6 +81,12 @@ export const adminService = {
   async updateRound(id: number, body: UpdateRoundRequest): Promise<AdminSeason[]> {
     guard();
     return http.put<AdminSeason[]>(`/admin/rounds/${id}`, body);
+  },
+
+  /** Áp dụng một bộ cài đặt cho mọi bài của vòng (tên, thời gian từng bài giữ nguyên). */
+  async updateRoundSettings(id: number, body: ExamSettings): Promise<{ updated: number }> {
+    guard();
+    return http.put<{ updated: number }>(`/admin/rounds/${id}/settings`, body);
   },
 
   async audit(params: { action?: string; before?: number; limit?: number }): Promise<AuditEntry[]> {

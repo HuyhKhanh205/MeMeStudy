@@ -296,7 +296,7 @@ public class ExamResource {
 
     /**
      * Lưu cài đặt đề: tên, thời gian làm bài, ẩn/hiện, lịch mở/đóng, số lần làm, xem điểm / xem lại, xáo trộn, ôn tập.
-     * Bài của vòng thi (exam_order > 0) luôn hiện, không lịch, 1 lần — vì đi theo tiến độ vòng.
+     * Bài của vòng thi (exam_order > 0, chỉ quản trị viên sửa): luôn hiện, 1 lần làm chính thức — xem {@link #buildSettings}.
      */
     @PUT
     @Path("/{id}/settings")
@@ -327,53 +327,9 @@ public class ExamResource {
         int duration = body.getDurationMinutes() == null ? (Integer) exam.get("durationMinutes") : body.getDurationMinutes();
         if (duration < 1 || duration > 180) return error(Response.Status.BAD_REQUEST, "Thời gian làm bài từ 1 đến 180 phút.");
 
-        Long openAt;
-        Long closeAt;
-        Long reviewAt;
-        try {
-            openAt = parseTime(body.getOpenAt());
-            closeAt = parseTime(body.getCloseAt());
-            reviewAt = parseTime(body.getReviewAt());
-        } catch (IllegalArgumentException bad) {
-            return error(Response.Status.BAD_REQUEST, "Thời điểm không hợp lệ.");
-        }
-        boolean visible = body.getVisible() == null || body.getVisible();
-        int maxAttempts = body.getMaxAttempts() == null ? 1 : body.getMaxAttempts();
-        if (!teacherExam) { // bài của vòng: chỉ chỉnh được thời gian, xem điểm / xem lại, xáo trộn, ôn tập
-            visible = true;
-            openAt = null;
-            closeAt = null;
-            maxAttempts = 1;
-        }
-        if (maxAttempts < 1 || maxAttempts > ExamSettingsStore.MAX_ATTEMPTS_LIMIT) {
-            return error(Response.Status.BAD_REQUEST, "Số lần làm từ 1 đến " + ExamSettingsStore.MAX_ATTEMPTS_LIMIT + ".");
-        }
-        if (openAt != null && closeAt != null && closeAt <= openAt) {
-            return error(Response.Status.BAD_REQUEST, "Thời điểm đóng đề phải sau thời điểm mở đề.");
-        }
-        String score = body.getScorePolicy() == null ? ExamSettingsStore.SCORE_IMMEDIATE : body.getScorePolicy();
-        String review = body.getReviewPolicy() == null ? ExamSettingsStore.REVIEW_IMMEDIATE : body.getReviewPolicy();
-        if (!ExamSettingsStore.SCORE_POLICIES.contains(score) || !ExamSettingsStore.REVIEW_POLICIES.contains(review)) {
-            return error(Response.Status.BAD_REQUEST, "Chính sách xem điểm / xem lại không hợp lệ.");
-        }
-        if ((ExamSettingsStore.SCORE_AFTER_CLOSE.equals(score) || ExamSettingsStore.REVIEW_AFTER_CLOSE.equals(review))
-                && closeAt == null) {
-            return error(Response.Status.BAD_REQUEST, "Chọn “sau khi đóng đề” thì cần đặt thời điểm đóng đề.");
-        }
-        if (ExamSettingsStore.REVIEW_AFTER_TIME.equals(review) && reviewAt == null) {
-            return error(Response.Status.BAD_REQUEST, "Hãy chọn thời điểm cho xem lại bài.");
-        }
-        if (ExamSettingsStore.SCORE_HIDDEN.equals(score) && !ExamSettingsStore.REVIEW_NEVER.equals(review)) {
-            return error(Response.Status.BAD_REQUEST, "Đã ẩn điểm thì không thể cho xem lại bài (xem lại sẽ lộ điểm).");
-        }
-        if (!ExamSettingsStore.REVIEW_AFTER_TIME.equals(review)) reviewAt = null;
-
-        ExamSettingsStore.Settings settings = new ExamSettingsStore.Settings(id, visible, openAt, closeAt, maxAttempts,
-                score, review, reviewAt,
-                Boolean.TRUE.equals(body.getShuffleQuestions()), Boolean.TRUE.equals(body.getShuffleChoices()),
-                body.getAllowPractice() == null || body.getAllowPractice(),
-                Boolean.TRUE.equals(body.getPreventScreenshot()),
-                body.getMaxLeaves() == null ? 0 : Math.max(0, Math.min(20, body.getMaxLeaves())));
+        SettingsCheck check = buildSettings(id, teacherExam, body);
+        if (check.error() != null) return check.error();
+        ExamSettingsStore.Settings settings = check.settings();
         try {
             if (!TeacherStore.updateExam(id, title, duration, settings)) {
                 return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
@@ -559,6 +515,68 @@ public class ExamResource {
 
         public String getComment() { return comment; }
         public void setComment(String v) { comment = v; }
+    }
+
+    /** Kết quả kiểm tra cài đặt: có {@code settings} hoặc có {@code error} (Response 400). */
+    record SettingsCheck(ExamSettingsStore.Settings settings, Response error) {
+    }
+
+    /**
+     * Kiểm tra dữ liệu cài đặt gửi lên và dựng {@link ExamSettingsStore.Settings} cho đề {@code examId}.
+     * Dùng chung cho PUT /exams/{id}/settings và PUT /admin/rounds/{id}/settings (áp dụng cho cả vòng).
+     *
+     * <p>Bài của vòng ({@code teacherExam = false}): luôn hiện (muốn tạm dừng thì khoá cả vòng ở màn Sửa vòng) và
+     * chỉ 1 lần làm chính thức (điểm vòng và XP tính theo lần đó); còn lại — lịch mở/đóng, xem điểm / xem lại,
+     * xáo trộn, ôn tập, chống gian lận — chỉnh được như đề giáo viên.
+     */
+    static SettingsCheck buildSettings(int examId, boolean teacherExam, SettingsRequest body) {
+        Long openAt;
+        Long closeAt;
+        Long reviewAt;
+        try {
+            openAt = parseTime(body.getOpenAt());
+            closeAt = parseTime(body.getCloseAt());
+            reviewAt = parseTime(body.getReviewAt());
+        } catch (IllegalArgumentException bad) {
+            return new SettingsCheck(null, error(Response.Status.BAD_REQUEST, "Thời điểm không hợp lệ."));
+        }
+        boolean visible = body.getVisible() == null || body.getVisible();
+        int maxAttempts = body.getMaxAttempts() == null ? 1 : body.getMaxAttempts();
+        if (!teacherExam) {
+            visible = true;
+            maxAttempts = 1;
+        }
+        String bad = null;
+        if (maxAttempts < 1 || maxAttempts > ExamSettingsStore.MAX_ATTEMPTS_LIMIT) {
+            bad = "Số lần làm từ 1 đến " + ExamSettingsStore.MAX_ATTEMPTS_LIMIT + ".";
+        } else if (openAt != null && closeAt != null && closeAt <= openAt) {
+            bad = "Thời điểm đóng đề phải sau thời điểm mở đề.";
+        }
+        String score = body.getScorePolicy() == null ? ExamSettingsStore.SCORE_IMMEDIATE : body.getScorePolicy();
+        String review = body.getReviewPolicy() == null ? ExamSettingsStore.REVIEW_IMMEDIATE : body.getReviewPolicy();
+        if (bad == null && (!ExamSettingsStore.SCORE_POLICIES.contains(score)
+                || !ExamSettingsStore.REVIEW_POLICIES.contains(review))) {
+            bad = "Chính sách xem điểm / xem lại không hợp lệ.";
+        }
+        if (bad == null && closeAt == null
+                && (ExamSettingsStore.SCORE_AFTER_CLOSE.equals(score) || ExamSettingsStore.REVIEW_AFTER_CLOSE.equals(review))) {
+            bad = "Chọn “sau khi đóng đề” thì cần đặt thời điểm đóng đề.";
+        }
+        if (bad == null && ExamSettingsStore.REVIEW_AFTER_TIME.equals(review) && reviewAt == null) {
+            bad = "Hãy chọn thời điểm cho xem lại bài.";
+        }
+        if (bad == null && ExamSettingsStore.SCORE_HIDDEN.equals(score) && !ExamSettingsStore.REVIEW_NEVER.equals(review)) {
+            bad = "Đã ẩn điểm thì không thể cho xem lại bài (xem lại sẽ lộ điểm).";
+        }
+        if (bad != null) return new SettingsCheck(null, error(Response.Status.BAD_REQUEST, bad));
+        if (!ExamSettingsStore.REVIEW_AFTER_TIME.equals(review)) reviewAt = null;
+
+        return new SettingsCheck(new ExamSettingsStore.Settings(examId, visible, openAt, closeAt, maxAttempts,
+                score, review, reviewAt,
+                Boolean.TRUE.equals(body.getShuffleQuestions()), Boolean.TRUE.equals(body.getShuffleChoices()),
+                body.getAllowPractice() == null || body.getAllowPractice(),
+                Boolean.TRUE.equals(body.getPreventScreenshot()),
+                body.getMaxLeaves() == null ? 0 : Math.max(0, Math.min(20, body.getMaxLeaves()))), null);
     }
 
     /** null / rỗng → null; ISO-8601 (vd. 2026-12-01T01:00:00Z) → epoch ms. */
