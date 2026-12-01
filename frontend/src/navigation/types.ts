@@ -23,7 +23,7 @@ export type UserStackParamList = {
   Mistakes: undefined;
   Leaderboard: undefined;
   /** Ôn tập nhanh (mixed) / luyện theo chủ đề */
-  Practice: { topic: PracticeTopic };
+  Practice: { topic: PracticeTopic; sub?: string; title?: string };
 };
 
 /** Giao diện giáo viên / quản trị: 5 tab dưới. */
@@ -43,4 +43,23 @@ export type TeacherStackParamList = {
   ExamSettings: { examId: number };
   ExamEdit: { examId: number };
   ClassDetail: { classId: number; name?: string };
+};
+
+/** Giao diện quản trị viên: 5 tab dưới. */
+export type AdminTabParamList = {
+  Overview: undefined;
+  Users: { status?: 'PENDING' } | undefined;
+  Seasons: undefined;
+  Exams: undefined;
+  Account: undefined;
+};
+
+/** Stack của quản trị viên: dùng lại các màn đề / lớp / câu hỏi của giáo viên + màn quản trị. */
+export type AdminStackParamList = Omit<TeacherStackParamList, 'Tabs'> & {
+  Tabs: NavigatorScreenParams<AdminTabParamList>;
+  UserDetail: { userId: number; name?: string };
+  RoundEdit: { roundId: number };
+  AuditLog: undefined;
+  ClassList: undefined;
+  QuestionList: undefined;
 };

@@ -8,6 +8,8 @@ public class UserDto {
     private String birthDate;
     private String className;
     private String role; // "USER" | "TEACHER" | "ADMIN"
+    /** "ACTIVE" | "PENDING" (giáo viên chờ duyệt) | "LOCKED" (bị khoá) */
+    private String status = "ACTIVE";
 
     public UserDto() {
     }
@@ -88,5 +90,13 @@ public class UserDto {
 
     public void setRole(String role) {
         this.role = role;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status == null || status.isBlank() ? "ACTIVE" : status;
     }
 }

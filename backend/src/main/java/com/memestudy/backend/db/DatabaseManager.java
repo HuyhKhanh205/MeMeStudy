@@ -247,6 +247,21 @@ public class DatabaseManager {
         } catch (Exception e) {
             System.err.println("[MariaDB] Không tạo được bảng practice_sessions: " + e.getMessage());
         }
+        // Quản trị: nhật ký thao tác + đếm lượt dùng AI
+        for (String sql : new String[] { com.memestudy.backend.store.AuditLog.DDL, com.memestudy.backend.store.AiUsage.DDL }) {
+            try (Statement st = conn.createStatement()) {
+                st.executeUpdate(sql);
+            } catch (Exception e) {
+                System.err.println("[MariaDB] Bảng quản trị: " + e.getMessage());
+            }
+        }
+        for (String sql : com.memestudy.backend.store.PracticeBank.DDL) {
+            try (Statement st = conn.createStatement()) {
+                st.executeUpdate(sql);
+            } catch (Exception e) {
+                System.err.println("[MariaDB] Kho câu luyện tập: " + e.getMessage());
+            }
+        }
         for (String sql : com.memestudy.backend.store.ProgressStore.DDL) {
             try (Statement st = conn.createStatement()) {
                 st.executeUpdate(sql);

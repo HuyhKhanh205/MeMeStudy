@@ -150,6 +150,58 @@ public final class PracticeStore {
      *
      * @return { sessionId, topic, title, available, questions: [...] } — questions rỗng nếu chưa có câu phù hợp
      */
+    /**
+     * Luyện một CHỦ ĐỀ TỪ VỰNG / MỘT THÌ (topic = vocab | grammar, sub = key trong PracticeBank): lấy câu từ kho
+     * riêng của mục đó (Gemini soạn thêm khi kho còn ít). Câu trong kho mang id ÂM để không trùng ngân hàng câu chính.
+     */
+    public static Map<String, Object> start(int userId, String topic, String sub, int count) throws SQLException {
+        if (sub == null || sub.isBlank() || !("vocab".equals(topic) || "grammar".equals(topic))) {
+            return start(userId, topic, count);
+        }
+        PracticeBank.Sub item = PracticeBank.find(topic, sub);
+        if (item == null) return null;
+        purge();
+        int n = Math.max(1, Math.min(MAX_COUNT, count));
+        List<PracticeBank.BankQuestion> picked = PracticeBank.pick(topic, item, n);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("topic", topic);
+        out.put("sub", sub);
+        out.put("title", item.title());
+        out.put("available", picked.size());
+        List<Map<String, Object>> qs = new ArrayList<>();
+        List<Integer> ids = new ArrayList<>();
+        for (PracticeBank.BankQuestion b : picked) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", -b.id());
+            m.put("examId", null);
+            m.put("type", "TEXT");
+            m.put("answerType", "CHOICE");
+            m.put("content", b.content());
+            List<Map<String, Object>> choices = new ArrayList<>();
+            for (int i = 0; i < b.choices().size(); i++) {
+                Map<String, Object> cm = new LinkedHashMap<>();
+                cm.put("id", b.choiceId(i));
+                cm.put("content", b.choices().get(i));
+                choices.add(cm);
+            }
+            m.put("choices", choices);
+            m.put("imageUrl", null);
+            m.put("audioUrl", null);
+            qs.add(m);
+            ids.add(-b.id());
+        }
+        out.put("questions", qs);
+        if (ids.isEmpty()) {
+            out.put("sessionId", null);
+        } else {
+            SESSIONS.entrySet().removeIf(e -> e.getValue().userId == userId);
+            String id = UUID.randomUUID().toString();
+            SESSIONS.put(id, new Session(userId, topic + ":" + sub, ids));
+            out.put("sessionId", id);
+        }
+        return out;
+    }
+
     public static Map<String, Object> start(int userId, String topic, int count) {
         String t = topic == null ? "mixed" : topic.toLowerCase();
         if (!TOPICS.containsKey(t)) return null;
@@ -223,6 +275,20 @@ public final class PracticeStore {
         if (!s.questionIds.contains(questionId)) throw new PracticeException(400, "Câu này không thuộc phiên luyện tập.");
         synchronized (s) {
             if (s.results.containsKey(questionId)) throw new PracticeException(409, "Câu này đã trả lời rồi.");
+            if (questionId < 0) {
+                // Câu trong kho luyện theo chủ đề / thì
+                PracticeBank.BankQuestion b = PracticeBank.byId(-questionId);
+                if (b == null) throw new PracticeException(404, "Không tìm thấy câu hỏi.");
+                boolean ok = choiceId != null && choiceId == b.choiceId(b.correctIndex());
+                s.results.put(questionId, ok);
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("correct", ok);
+                out.put("correctChoiceId", b.choiceId(b.correctIndex()));
+                out.put("acceptedAnswer", null);
+                out.put("explanation", b.explanation());
+                out.put("feedback", null);
+                return out;
+            }
             QuestionDto q = InMemoryStore.findQuestionById(questionId);
             if (q == null) throw new PracticeException(404, "Không tìm thấy câu hỏi.");
             boolean correct;

@@ -9,11 +9,7 @@ import {
 } from 'react';
 import { authService } from '../services/authService';
 import { setUnauthorizedHandler } from '../services/http';
-import {
-  setActiveUserForStore,
-  studentInfo,
-  syncUserDataFromBackend,
-} from '../services/mock/data';
+import { setActiveUserForStore, studentInfo, syncUserDataFromBackend } from '../services/mock/data';
 import { useAppDispatch } from '../store';
 import { api } from '../store/api';
 import type {
@@ -36,6 +32,8 @@ interface AuthContextValue {
   updateProfile: (body: UpdateProfileRequest) => Promise<void>;
   changePassword: (body: ChangePasswordRequest) => Promise<void>;
   logout: () => Promise<void>;
+  /** Đọc lại tài khoản từ máy chủ (vd giáo viên chờ duyệt bấm "Kiểm tra lại"). */
+  refreshUser: () => Promise<User | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -112,6 +110,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await authService.changePassword(body);
       },
       logout: clearSession,
+      refreshUser: async () => {
+        const me = await authService.me();
+        setActiveUserForStore(me);
+        setUser(me);
+        return me;
+      },
     }),
     [status, user, startSession, clearSession],
   );

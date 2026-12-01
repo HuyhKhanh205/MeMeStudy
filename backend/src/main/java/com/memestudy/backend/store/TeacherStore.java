@@ -196,10 +196,17 @@ public final class TeacherStore {
      * @return false nếu không phải đề giáo viên tạo
      */
     public static boolean replaceQuestions(int examId, List<DraftQuestion> drafts) throws SQLException {
+        return replaceQuestions(examId, drafts, false);
+    }
+
+    /** allowRoundExam: quản trị viên được sửa cả bài của vòng thi. */
+    public static boolean replaceQuestions(int examId, List<DraftQuestion> drafts, boolean allowRoundExam)
+            throws SQLException {
         try (Connection conn = DatabaseManager.getConnection()) {
             conn.setAutoCommit(false);
             try {
-                try (PreparedStatement ps = conn.prepareStatement("SELECT 1 FROM exams WHERE id = ? AND exam_order = 0")) {
+                try (PreparedStatement ps = conn.prepareStatement(allowRoundExam
+                        ? "SELECT 1 FROM exams WHERE id = ?" : "SELECT 1 FROM exams WHERE id = ? AND exam_order = 0")) {
                     ps.setInt(1, examId);
                     try (ResultSet rs = ps.executeQuery()) {
                         if (!rs.next()) {
@@ -369,7 +376,7 @@ public final class TeacherStore {
     }
 
     /** "media:12" → sao file thành dòng mới, trả "media:<id mới>". Giá trị khác (emoji / audio mẫu) giữ nguyên. */
-    private static String copyMedia(Connection conn, String ref) throws SQLException {
+    static String copyMedia(Connection conn, String ref) throws SQLException {
         Integer id = MediaStore.parseRef(ref);
         if (id == null) return ref;
         try (PreparedStatement ps = conn.prepareStatement(

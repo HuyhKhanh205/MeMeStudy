@@ -8,7 +8,9 @@ import com.memestudy.backend.model.ApiResponse;
 import com.memestudy.backend.model.RoundDto;
 import com.memestudy.backend.model.UserDto;
 import com.memestudy.backend.security.JwtUtil;
+import com.memestudy.backend.store.AuditLog;
 import com.memestudy.backend.store.ClassStore;
+import com.memestudy.backend.store.ExamAccess;
 import com.memestudy.backend.store.InMemoryStore;
 import com.memestudy.backend.store.ExamSettingsStore;
 import com.memestudy.backend.store.MediaStore;
@@ -112,7 +114,12 @@ public class ExamResource {
         Response noDb = requireDatabase();
         if (noDb != null) return noDb;
         try {
-            return Response.ok(ApiResponse.ok(InMemoryStore.listExams())).build();
+            // Thêm người tạo + quyền quản lý từng đề (giáo viên chỉ sửa đề của mình)
+            UserDto viewer = currentUser(authHeader);
+            Map<Integer, ExamAccess.Owner> owners = ExamAccess.owners();
+            List<Map<String, Object>> exams = InMemoryStore.listExams();
+            for (Map<String, Object> e : exams) ExamAccess.annotate(e, viewer, owners);
+            return Response.ok(ApiResponse.ok(exams)).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] listExams error: " + e.getMessage());
             return error(Response.Status.INTERNAL_SERVER_ERROR, "Không đọc được danh sách đề.");
@@ -182,6 +189,8 @@ public class ExamResource {
                                    @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         Response denied = requireTeacher(authHeader);
         if (denied != null) return denied;
+        Response noAccess = requireManage(authHeader, id);
+        if (noAccess != null) return noAccess;
         Response noDb = requireDatabase();
         if (noDb != null) return noDb;
         List<Integer> ids = body == null || body.getClassIds() == null ? List.of() : body.getClassIds();
@@ -195,6 +204,7 @@ public class ExamResource {
                 }
             }
             ClassStore.setExamClasses(id, ids);
+            AuditLog.record(currentUser(authHeader), "exam.classes", "exam", id, "Giao cho lớp: " + ids);
             return Response.ok(ApiResponse.ok(Map.of("classIds", ClassStore.classIdsOf(id)))).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] set exam classes error: " + e.getMessage());
@@ -255,6 +265,7 @@ public class ExamResource {
                     teacher.getId(), round.getId(), title, duration, deadline, questions);
             System.out.println("[Exam] " + teacher.getUsername() + " tạo đề #" + created.get("examId")
                     + " (" + questions.size() + " câu) cho vòng " + round.getId());
+            AuditLog.record(currentUser(authHeader), "exam.create", "exam", created.get("examId"), String.valueOf(created.get("title")));
             return Response.status(Response.Status.CREATED).entity(ApiResponse.ok(created)).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] createTeacherExam error: " + e.getMessage());
@@ -273,6 +284,9 @@ public class ExamResource {
         try {
             Map<String, Object> detail = TeacherStore.examDetail(id);
             if (detail == null) return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> exam = (Map<String, Object>) detail.get("exam");
+            ExamAccess.annotate(exam, currentUser(authHeader), ExamAccess.owners());
             return Response.ok(ApiResponse.ok(detail)).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] examDetail error: " + e.getMessage());
@@ -290,6 +304,8 @@ public class ExamResource {
                                    @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         Response denied = requireTeacher(authHeader);
         if (denied != null) return denied;
+        Response noAccess = requireManage(authHeader, id);
+        if (noAccess != null) return noAccess;
         Response noDb = requireDatabase();
         if (noDb != null) return noDb;
         if (body == null) return error(Response.Status.BAD_REQUEST, "Thiếu dữ liệu cài đặt.");
@@ -362,6 +378,7 @@ public class ExamResource {
             if (!TeacherStore.updateExam(id, title, duration, settings)) {
                 return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
             }
+            AuditLog.record(currentUser(authHeader), "exam.settings", "exam", id, body == null ? null : body.getTitle());
             return Response.ok(ApiResponse.ok(TeacherStore.examDetail(id))).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] updateSettings error: " + e.getMessage());
@@ -380,6 +397,7 @@ public class ExamResource {
         try {
             Integer newId = TeacherStore.duplicateExam(id, currentUser(authHeader).getId());
             if (newId == null) return error(Response.Status.NOT_FOUND, "Không tìm thấy đề.");
+            AuditLog.record(currentUser(authHeader), "exam.duplicate", "exam", newId, "Nhân bản từ đề " + id);
             return Response.status(Response.Status.CREATED).entity(ApiResponse.ok(Map.of("examId", newId))).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] duplicate exam error: " + e.getMessage());
@@ -394,12 +412,15 @@ public class ExamResource {
                                  @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         Response denied = requireTeacher(authHeader);
         if (denied != null) return denied;
+        Response noAccess = requireManage(authHeader, id);
+        if (noAccess != null) return noAccess;
         Response noDb = requireDatabase();
         if (noDb != null) return noDb;
         try {
             if (!TeacherStore.deleteAttempt(id, attemptId)) {
                 return error(Response.Status.NOT_FOUND, "Không tìm thấy bài làm này trong đề.");
             }
+            AuditLog.record(currentUser(authHeader), "exam.reset-attempt", "exam", id, "Xoá bài làm " + attemptId + " để học sinh làm lại");
             return Response.ok(ApiResponse.ok(Map.of("deleted", attemptId))).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] reset attempt error: " + e.getMessage());
@@ -486,6 +507,8 @@ public class ExamResource {
                                     @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         Response denied = requireTeacher(authHeader);
         if (denied != null) return denied;
+        Response noAccess = requireManage(authHeader, id);
+        if (noAccess != null) return noAccess;
         Response noDb = requireDatabase();
         if (noDb != null) return noDb;
         Object checked = validateQuestions(body == null ? null : body.getQuestions());
@@ -493,9 +516,11 @@ public class ExamResource {
         @SuppressWarnings("unchecked")
         List<DraftQuestion> questions = (List<DraftQuestion>) checked;
         try {
-            if (!TeacherStore.replaceQuestions(id, questions)) {
+            // Quản trị viên sửa được cả bài của vòng thi
+            if (!TeacherStore.replaceQuestions(id, questions, ExamAccess.isAdmin(currentUser(authHeader)))) {
                 return error(Response.Status.NOT_FOUND, "Chỉ sửa được câu hỏi của đề giáo viên tạo.");
             }
+            AuditLog.record(currentUser(authHeader), "exam.questions", "exam", id, questions.size() + " câu");
             return Response.ok(ApiResponse.ok(TeacherStore.examDetail(id))).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] update questions error: " + e.getMessage());
@@ -510,6 +535,8 @@ public class ExamResource {
                                 @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         Response denied = requireTeacher(authHeader);
         if (denied != null) return denied;
+        Response noAccess = requireManage(authHeader, id);
+        if (noAccess != null) return noAccess;
         Response noDb = requireDatabase();
         if (noDb != null) return noDb;
         String comment = body == null || body.getComment() == null ? "" : body.getComment().trim();
@@ -518,6 +545,7 @@ public class ExamResource {
             if (!TeacherStore.saveComment(id, attemptId, comment)) {
                 return error(Response.Status.NOT_FOUND, "Không tìm thấy bài làm này trong đề.");
             }
+            AuditLog.record(currentUser(authHeader), "exam.comment", "exam", id, "Nhận xét bài làm " + attemptId);
             return Response.ok(ApiResponse.ok(Map.of("attemptId", attemptId, "comment", comment))).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] save comment error: " + e.getMessage());
@@ -548,12 +576,15 @@ public class ExamResource {
     public Response deleteExam(@PathParam("id") int id, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         Response denied = requireTeacher(authHeader);
         if (denied != null) return denied;
+        Response noAccess = requireManage(authHeader, id);
+        if (noAccess != null) return noAccess;
         Response noDb = requireDatabase();
         if (noDb != null) return noDb;
         try {
             if (!InMemoryStore.deleteTeacherExam(id)) {
                 return error(Response.Status.NOT_FOUND, "Không tìm thấy đề tải lên này (bài thi gốc của vòng không xoá được).");
             }
+            AuditLog.record(currentUser(authHeader), "exam.delete", "exam", id, null);
             return Response.ok(ApiResponse.ok(Map.of("deleted", id))).build();
         } catch (Exception e) {
             System.err.println("[MariaDB] deleteTeacherExam error: " + e.getMessage());
@@ -582,17 +613,40 @@ public class ExamResource {
         return MediaStore.toRef(id);
     }
 
-    private static UserDto currentUser(String authHeader) {
+    static UserDto currentUser(String authHeader) {
         Integer userId = JwtUtil.parseUserIdFromHeader(authHeader);
-        return userId == null ? null : InMemoryStore.findUserById(userId);
+        return userId == null ? null : com.memestudy.backend.security.AccountGuard.user(userId);
     }
 
-    /** null nếu là giáo viên / quản trị; ngược lại là Response 401/403. Dùng chung cho QuestionResource. */
+    /** null nếu là giáo viên / quản trị đang hoạt động; ngược lại là Response 401/403. Dùng chung cho các resource. */
     static Response requireTeacher(String authHeader) {
         UserDto user = currentUser(authHeader);
         if (user == null) return error(Response.Status.UNAUTHORIZED, "Bạn cần đăng nhập.");
+        if (com.memestudy.backend.security.AccountGuard.LOCKED.equalsIgnoreCase(user.getStatus())) {
+            return error(Response.Status.FORBIDDEN, "Tài khoản đã bị khoá. Liên hệ quản trị viên.");
+        }
         if (!"TEACHER".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(user.getRole())) {
             return error(Response.Status.FORBIDDEN, "Chỉ giáo viên hoặc quản trị mới dùng được chức năng này.");
+        }
+        if (com.memestudy.backend.security.AccountGuard.PENDING.equalsIgnoreCase(user.getStatus())) {
+            return error(Response.Status.FORBIDDEN, "Tài khoản giáo viên đang chờ quản trị viên duyệt.");
+        }
+        return null;
+    }
+
+    /** null nếu người gọi được quản lý đề này (admin: mọi đề; giáo viên: đề mình tạo); ngược lại 403. */
+    static Response requireManage(String authHeader, int examId) {
+        if (ExamAccess.canManage(currentUser(authHeader), examId)) return null;
+        return error(Response.Status.FORBIDDEN,
+                "Đề này của giáo viên khác (hoặc là bài của vòng thi) — bạn chỉ xem được, không sửa được.");
+    }
+
+    /** null nếu là quản trị viên đang hoạt động; ngược lại là Response 401/403. */
+    static Response requireAdmin(String authHeader) {
+        Response denied = requireTeacher(authHeader);
+        if (denied != null) return denied;
+        if (!"ADMIN".equalsIgnoreCase(currentUser(authHeader).getRole())) {
+            return error(Response.Status.FORBIDDEN, "Chỉ quản trị viên mới dùng được chức năng này.");
         }
         return null;
     }

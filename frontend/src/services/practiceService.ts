@@ -1,6 +1,7 @@
 import { ApiError } from '../types/api';
 import type {
   PracticeAnswerResult,
+  PracticeCatalog,
   PracticeSession,
   PracticeSummary,
   PracticeTopic,
@@ -19,9 +20,20 @@ export const practiceService = {
     return http.get<Record<PracticeTopic, number>>('/practice/topics');
   },
 
-  async start(topic: PracticeTopic, count = 10): Promise<PracticeSession> {
+  /** Chủ đề từ vựng + thì ngữ pháp. */
+  async catalog(): Promise<PracticeCatalog> {
     if (config.useMock) throw new ApiError(MOCK_MESSAGE, 400);
-    return http.post<PracticeSession>('/practice/start', { topic, count });
+    return http.get<PracticeCatalog>('/practice/catalog');
+  },
+
+  /** `sub`: chủ đề từ vựng / thì — lần đầu Cú AI soạn câu cho mục đó (có thể mất vài giây). */
+  async start(topic: PracticeTopic, count = 10, sub?: string): Promise<PracticeSession> {
+    if (config.useMock) throw new ApiError(MOCK_MESSAGE, 400);
+    return http.post<PracticeSession>(
+      '/practice/start',
+      { topic, count, sub },
+      sub ? { timeout: 45_000 } : undefined,
+    );
   },
 
   async answer(

@@ -81,6 +81,7 @@ public class JwtUtil {
                     .entity(ApiResponse.error("Bạn cần đăng nhập (phiên đăng nhập không hợp lệ hoặc đã hết hạn)."))
                     .build());
         }
+        AccountGuard.check(userId); // tài khoản bị khoá / không còn → 403 / 401 dù token còn hạn
         return userId;
     }
 

@@ -12,6 +12,9 @@ CREATE DATABASE IF NOT EXISTS memestudy
 USE memestudy;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS ai_usage;
+DROP TABLE IF EXISTS audit_log;
+DROP TABLE IF EXISTS practice_questions;
 DROP TABLE IF EXISTS practice_sessions;
 DROP TABLE IF EXISTS study_days;
 DROP TABLE IF EXISTS mistake_sync;
@@ -44,6 +47,7 @@ CREATE TABLE users (
   role VARCHAR(20) NOT NULL DEFAULT 'USER',
   coins INT NOT NULL DEFAULT 0,
   streak_days INT NOT NULL DEFAULT 0,
+  status VARCHAR(10) NOT NULL DEFAULT 'ACTIVE',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -72,6 +76,7 @@ CREATE TABLE rounds (
   question_count INT NOT NULL DEFAULT 30,
   is_open BOOLEAN NOT NULL DEFAULT TRUE,
   status VARCHAR(20) NOT NULL DEFAULT 'IN_PROGRESS',
+  admin_locked BOOLEAN NOT NULL DEFAULT FALSE,
   CONSTRAINT fk_rounds_season FOREIGN KEY (season_id) REFERENCES seasons(id) ON DELETE CASCADE,
   CONSTRAINT fk_rounds_prerequisite FOREIGN KEY (prerequisite_round_id) REFERENCES rounds(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -267,11 +272,46 @@ CREATE TABLE study_days (
 CREATE TABLE practice_sessions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
-  topic VARCHAR(20) NOT NULL,
+  topic VARCHAR(60) NOT NULL,
   total INT NOT NULL,
   correct INT NOT NULL,
   created_at BIGINT NOT NULL,
   CONSTRAINT fk_practice_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 17. Kho câu luyện tập theo chủ đề từ vựng / thì ngữ pháp (Gemini soạn thêm khi kho còn ít)
+CREATE TABLE practice_questions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  kind VARCHAR(10) NOT NULL,
+  sub VARCHAR(30) NOT NULL,
+  content VARCHAR(1000) NOT NULL,
+  choices VARCHAR(2000) NOT NULL,
+  correct_index INT NOT NULL,
+  explanation VARCHAR(1000) DEFAULT NULL,
+  created_at BIGINT NOT NULL,
+  KEY idx_practice_questions_sub (kind, sub)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 18. Nhật ký thao tác (quản trị viên xem)
+CREATE TABLE audit_log (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  actor_id INT DEFAULT NULL,
+  actor_name VARCHAR(120) DEFAULT NULL,
+  action VARCHAR(40) NOT NULL,
+  target_type VARCHAR(20) DEFAULT NULL,
+  target_id VARCHAR(40) DEFAULT NULL,
+  detail VARCHAR(500) DEFAULT NULL,
+  created_at BIGINT NOT NULL,
+  KEY idx_audit_created (created_at),
+  KEY idx_audit_actor (actor_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 19. Số lượt gọi AI theo ngày / loại
+CREATE TABLE ai_usage (
+  day DATE NOT NULL,
+  kind VARCHAR(20) NOT NULL,
+  count INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, kind)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================

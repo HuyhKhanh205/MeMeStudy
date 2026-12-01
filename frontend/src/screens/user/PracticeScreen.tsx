@@ -30,7 +30,7 @@ const LETTERS = ['A', 'B', 'C', 'D'];
  * của AI). Câu sai tự vào sổ tay lỗi sai; xong phiên +2 XP mỗi câu đúng.
  */
 export default function PracticeScreen({ route, navigation }: Props) {
-  const { topic } = route.params;
+  const { topic, sub } = route.params;
   const insets = useSafeAreaInsets();
   const [start, startState] = useStartPracticeMutation();
   const [answer, answerState] = useAnswerPracticeMutation();
@@ -45,8 +45,8 @@ export default function PracticeScreen({ route, navigation }: Props) {
 
   // Mở màn là tạo phiên mới (máy chủ chọn câu ngẫu nhiên theo chủ đề)
   useEffect(() => {
-    void start({ topic, count: 10 });
-  }, [start, topic]);
+    void start({ topic, sub, count: 10 });
+  }, [start, topic, sub]);
 
   const restart = () => {
     setIndex(0);
@@ -55,11 +55,19 @@ export default function PracticeScreen({ route, navigation }: Props) {
     setResult(null);
     setCorrectCount(0);
     setSummary(null);
-    void start({ topic, count: 10 });
+    void start({ topic, sub, count: 10 });
   };
 
   if (startState.isLoading || startState.isUninitialized) {
-    return <LoadingView message="Cú MeMe đang chọn câu cho bạn…" />;
+    return (
+      <LoadingView
+        message={
+          sub
+            ? 'Cú MeMe đang chuẩn bị câu cho chủ đề này… (lần đầu có thể mất vài giây)'
+            : 'Cú MeMe đang chọn câu cho bạn…'
+        }
+      />
+    );
   }
   const session = startState.data;
   if (!session) {

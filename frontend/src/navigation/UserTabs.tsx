@@ -91,7 +91,7 @@ export default function UserTabs() {
         name="Practice"
         component={PracticeScreen}
         options={({ route }) => ({
-          title: PRACTICE_TITLES[route.params.topic] ?? 'Luyện tập',
+          title: route.params.title ?? PRACTICE_TITLES[route.params.topic] ?? 'Luyện tập',
           headerBackTitle: 'Quay lại',
         })}
       />

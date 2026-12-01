@@ -26,7 +26,8 @@ import PracticeCard from '../../components/Home/PracticeCard';
 import StudentHeader from '../../components/Home/StudentHeader';
 import { useAuth } from '../../hooks/useAuth';
 import { useResponsive } from '../../hooks/useResponsive';
-import type { PracticeTopic } from '../../types';
+import { queryErrorMessage, useGetPracticeCatalogQuery } from '../../store/api';
+import type { PracticeSub, PracticeTopic } from '../../types';
 import type { UserStackParamList, UserTabParamList } from '../../navigation/types';
 import {
   getRuntimeAttempts,
@@ -57,6 +58,12 @@ export default function HomeScreen({ navigation }: Props) {
   const { isLandscape, isTablet } = useResponsive();
   const [attempts, setAttempts] = useState<ExamAttempt[]>(getRuntimeAttempts());
   const [topicModalVisible, setTopicModalVisible] = useState(false);
+  // Đang chọn chủ đề con: Từ vựng (theo chủ đề) / Ngữ pháp (theo thì)
+  const [topicKind, setTopicKind] = useState<'vocab' | 'grammar' | null>(null);
+  const catalogQuery = useGetPracticeCatalogQuery(undefined, {
+    skip: !topicModalVisible,
+    refetchOnMountOrArgChange: true,
+  });
 
   useLayoutEffect(() => {
     navigation.setOptions({ headerShown: false });
@@ -183,8 +190,23 @@ export default function HomeScreen({ navigation }: Props) {
   };
 
   const handleSelectTopicCategory = (cat: PracticeCategory) => {
-    setTopicModalVisible(false);
+    // Từ vựng → chọn chủ đề; Ngữ pháp → chọn thì / điểm ngữ pháp
+    if (cat.id === 'vocab' || cat.id === 'grammar') {
+      setTopicKind(cat.id);
+      return;
+    }
+    closeTopicModal();
     navigation.navigate('Practice', { topic: cat.id as PracticeTopic });
+  };
+
+  const closeTopicModal = () => {
+    setTopicModalVisible(false);
+    setTopicKind(null);
+  };
+
+  const handleSelectSub = (kind: 'vocab' | 'grammar', sub: PracticeSub) => {
+    closeTopicModal();
+    navigation.navigate('Practice', { topic: kind, sub: sub.key, title: sub.title });
   };
 
   return (
@@ -298,16 +320,64 @@ export default function HomeScreen({ navigation }: Props) {
         visible={topicModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setTopicModalVisible(false)}
+        onRequestClose={closeTopicModal}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setTopicModalVisible(false)}>
+        <Pressable style={styles.modalBackdrop} onPress={closeTopicModal}>
           <Pressable style={styles.modalCard} onPress={() => {}}>
-            <WoodLabel text="Luyện theo chủ đề" fontSize={16} />
+            <WoodLabel
+              text={
+                topicKind === 'vocab'
+                  ? 'Từ vựng theo chủ đề'
+                  : topicKind === 'grammar'
+                    ? 'Ngữ pháp · các thì'
+                    : 'Luyện theo chủ đề'
+              }
+              fontSize={16}
+            />
             <Text style={styles.modalSub}>
-              Chọn chủ đề bạn muốn ôn luyện (có giải thích chi tiết từng câu):
+              {topicKind === 'vocab'
+                ? 'Chọn chủ đề từ vựng muốn luyện:'
+                : topicKind === 'grammar'
+                  ? 'Chọn thì / điểm ngữ pháp muốn luyện:'
+                  : 'Chọn phần bạn muốn ôn luyện (có giải thích chi tiết từng câu):'}
             </Text>
 
-            <YStack width="100%" gap={8}>
+            {topicKind ? (
+              <ScrollView style={styles.subList} contentContainerStyle={styles.subListContent}>
+                {catalogQuery.isLoading ? (
+                  <Text style={styles.topicDesc}>Đang tải…</Text>
+                ) : catalogQuery.error ? (
+                  <Text style={styles.topicDesc}>
+                    {queryErrorMessage(catalogQuery.error) ?? 'Không tải được danh sách.'}
+                  </Text>
+                ) : (
+                  (catalogQuery.data?.[topicKind] ?? []).map((sub) => (
+                    <Pressable
+                      key={sub.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Luyện ${sub.title}`}
+                      onPress={() => handleSelectSub(topicKind, sub)}
+                      style={({ pressed }) => [styles.topicItem, pressed && { opacity: 0.85 }]}
+                    >
+                      <YStack flex={1} gap={2}>
+                        <Text style={styles.topicTitle}>{sub.title}</Text>
+                        <Text style={styles.topicDesc}>
+                          {sub.description}
+                          {sub.available > 0 ? ` · ${sub.available} câu` : ' · Cú AI soạn câu mới'}
+                        </Text>
+                      </YStack>
+                      <Ionicons
+                        name="play-circle"
+                        size={24}
+                        color={topicKind === 'vocab' ? '#16a34a' : '#2563eb'}
+                      />
+                    </Pressable>
+                  ))
+                )}
+              </ScrollView>
+            ) : null}
+
+            <YStack width="100%" gap={8} display={topicKind ? 'none' : 'flex'}>
               {practiceCategories.map((cat) => (
                 <Pressable
                   key={cat.id}
@@ -329,10 +399,10 @@ export default function HomeScreen({ navigation }: Props) {
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => setTopicModalVisible(false)}
+              onPress={() => (topicKind ? setTopicKind(null) : closeTopicModal())}
               style={styles.modalCloseBtn}
             >
-              <Text style={styles.modalCloseText}>Đóng</Text>
+              <Text style={styles.modalCloseText}>{topicKind ? '← Chọn phần khác' : 'Đóng'}</Text>
             </Pressable>
           </Pressable>
         </Pressable>
@@ -390,6 +460,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
+  },
+  subList: {
+    width: '100%',
+    maxHeight: 420,
+  },
+  subListContent: {
+    gap: 8,
   },
   modalCard: {
     width: '100%',

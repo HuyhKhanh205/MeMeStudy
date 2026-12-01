@@ -171,6 +171,7 @@ public final class AiExplainService {
         GenerateContentConfig config = GenerateContentConfig.builder()
                 .systemInstruction(Content.fromParts(Part.fromText(SYSTEM_PROMPT)))
                 .build();
+        com.memestudy.backend.store.AiUsage.record(com.memestudy.backend.store.AiUsage.EXPLAIN);
         GenerateContentResponse response = getGeminiClient().models.generateContent(model, userPrompt, config);
         return response.text();
     }

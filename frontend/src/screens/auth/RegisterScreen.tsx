@@ -80,10 +80,7 @@ export default function RegisterScreen({ navigation }: Props) {
               accessibilityRole="tab"
               accessibilityState={{ selected: role === 'USER' }}
               onPress={() => setRole('USER')}
-              style={[
-                styles.roleTabBtn,
-                role === 'USER' && styles.roleTabBtnActive,
-              ]}
+              style={[styles.roleTabBtn, role === 'USER' && styles.roleTabBtnActive]}
             >
               <Emoji name="graduationCap" size={20} />
               <Text
@@ -99,10 +96,7 @@ export default function RegisterScreen({ navigation }: Props) {
               accessibilityRole="tab"
               accessibilityState={{ selected: role === 'TEACHER' }}
               onPress={() => setRole('TEACHER')}
-              style={[
-                styles.roleTabBtn,
-                role === 'TEACHER' && styles.roleTabBtnActive,
-              ]}
+              style={[styles.roleTabBtn, role === 'TEACHER' && styles.roleTabBtnActive]}
             >
               <Emoji name="books" size={20} />
               <Text
@@ -144,6 +138,12 @@ export default function RegisterScreen({ navigation }: Props) {
           error={errors.confirm}
           onSubmitEditing={handleSubmit}
         />
+
+        {role === 'TEACHER' ? (
+          <Text fontSize={13} color={colors.textMuted}>
+            Tài khoản giáo viên cần quản trị viên duyệt trước khi soạn đề, quản lý lớp.
+          </Text>
+        ) : null}
 
         {submitError ? (
           <Text

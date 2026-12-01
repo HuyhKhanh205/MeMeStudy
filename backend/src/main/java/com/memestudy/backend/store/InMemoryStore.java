@@ -281,7 +281,7 @@ public class InMemoryStore {
         if (DatabaseManager.isMariaDbAvailable()) {
             try (Connection conn = DatabaseManager.getConnection();
                  PreparedStatement ps = conn.prepareStatement(
-                         "SELECT id, username, password_hash, full_name, gender, birth_date, class_name, role FROM users WHERE LOWER(username) = LOWER(?)")) {
+                         "SELECT id, username, password_hash, full_name, gender, birth_date, class_name, role, status FROM users WHERE LOWER(username) = LOWER(?)")) {
                 ps.setString(1, clean);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
@@ -294,6 +294,7 @@ public class InMemoryStore {
                                 rs.getString("class_name"),
                                 rs.getString("role")
                         );
+                        u.setStatus(rs.getString("status"));
                         return new AccountRecord(u, rs.getString("password_hash"));
                     }
                     return null;
@@ -318,11 +319,11 @@ public class InMemoryStore {
         if (DatabaseManager.isMariaDbAvailable()) {
             try (Connection conn = DatabaseManager.getConnection();
                  PreparedStatement ps = conn.prepareStatement(
-                         "SELECT id, username, full_name, gender, birth_date, class_name, role FROM users WHERE id = ?")) {
+                         "SELECT id, username, full_name, gender, birth_date, class_name, role, status FROM users WHERE id = ?")) {
                 ps.setInt(1, userId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (rs.next()) {
-                        return new UserDto(
+                        UserDto u = new UserDto(
                                 rs.getInt("id"),
                                 rs.getString("username"),
                                 rs.getString("full_name"),
@@ -331,6 +332,8 @@ public class InMemoryStore {
                                 rs.getString("class_name"),
                                 rs.getString("role")
                         );
+                        u.setStatus(rs.getString("status"));
+                        return u;
                     }
                     return null;
                 }
@@ -349,25 +352,36 @@ public class InMemoryStore {
     }
 
     public static UserDto registerUser(String username, String password, String fullName, String role) {
+        return registerUser(username, password, fullName, role, "ACTIVE");
+    }
+
+    /**
+     * Tạo tài khoản. Vai trò do NƠI GỌI quyết định (đăng ký công khai chỉ cho USER / TEACHER-chờ-duyệt;
+     * ADMIN chỉ do admin tạo). status: ACTIVE | PENDING | LOCKED.
+     */
+    public static UserDto registerUser(String username, String password, String fullName, String role, String status) {
         String normalizedRole = ("TEACHER".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role))
                 ? role.toUpperCase()
                 : "USER";
+        String normalizedStatus = status == null ? "ACTIVE" : status.toUpperCase();
         String hash = BCrypt.hashpw(password, BCrypt.gensalt());
 
         if (DatabaseManager.isMariaDbAvailable()) {
             try (Connection conn = DatabaseManager.getConnection();
                  PreparedStatement ps = conn.prepareStatement(
-                         "INSERT INTO users (username, password_hash, full_name, gender, birth_date, class_name, role, coins, streak_days) VALUES (?, ?, ?, '', '', '', ?, 0, 0)",
+                         "INSERT INTO users (username, password_hash, full_name, gender, birth_date, class_name, role, coins, streak_days, status) VALUES (?, ?, ?, '', '', '', ?, 0, 0, ?)",
                          Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, username.trim());
                 ps.setString(2, hash);
                 ps.setString(3, fullName.trim());
                 ps.setString(4, normalizedRole);
+                ps.setString(5, normalizedStatus);
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     if (keys.next()) {
                         int newId = keys.getInt(1);
                         UserDto u = new UserDto(newId, username.trim(), fullName.trim(), "", "", "", normalizedRole);
+                        u.setStatus(normalizedStatus);
                         ACCOUNTS.add(new AccountRecord(u, hash));
                         USER_RESULTS.put(newId, new CopyOnWriteArrayList<>());
                         return u;
@@ -483,7 +497,7 @@ public class InMemoryStore {
         if (DatabaseManager.isMariaDbAvailable()) {
             try (Connection conn = DatabaseManager.getConnection();
                  PreparedStatement ps = conn.prepareStatement(
-                         "SELECT id, season_id, prerequisite_round_id, round_order, round_number, status, title, description, duration_minutes, question_count, is_open FROM rounds WHERE season_id = '2026-2027' ORDER BY round_order ASC");
+                         "SELECT id, season_id, prerequisite_round_id, round_order, round_number, status, title, description, duration_minutes, question_count, is_open FROM rounds WHERE season_id = (SELECT id FROM seasons WHERE status = 'ACTIVE' ORDER BY id DESC LIMIT 1) ORDER BY round_order ASC");
                  ResultSet rs = ps.executeQuery()) {
                 List<RoundDto> list = new ArrayList<>();
                 while (rs.next()) {
@@ -629,6 +643,10 @@ public class InMemoryStore {
                 .filter(a -> examId.equals(a.getExamId()) && !"practice".equalsIgnoreCase(a.getMode()))
                 .count();
         boolean assigned = isTeacherAssignedExam(examId);
+        // Vòng bị quản trị viên tạm khoá: không làm / ôn bài nào của vòng (đề giáo viên giao không bị ảnh hưởng)
+        if (round != null && !assigned && adminLockedRounds().contains(round.getId())) {
+            return "Vòng thi này đang được quản trị viên tạm khoá.";
+        }
         // Đề giao cho lớp khác: chỉ được ôn lại nếu đã từng làm (vd đã rời lớp)
         if (examId != null && official == 0 && ClassStore.blockedExams(userId).contains(examId)) {
             return "Đề này chỉ dành cho lớp được thầy cô giao.";
@@ -1176,10 +1194,25 @@ public class InMemoryStore {
      * trong bảng rounds): vòng trước chưa xong → LOCKED; đủ 3 bài → COMPLETED; còn lại → IN_PROGRESS.
      * Dùng chung cho /user-data (app hiển thị) và lúc bắt đầu làm bài (máy chủ kiểm tra) để hai bên luôn khớp nhau.
      */
+    /** Vòng bị quản trị viên khoá (rounds.admin_locked). */
+    private static Set<Integer> adminLockedRounds() {
+        Set<Integer> out = new java.util.HashSet<>();
+        if (!DatabaseManager.isMariaDbAvailable()) return out;
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement("SELECT id FROM rounds WHERE admin_locked = TRUE");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) out.add(rs.getInt(1));
+        } catch (Exception e) {
+            System.err.println("[MariaDB] adminLockedRounds error: " + e.getMessage());
+        }
+        return out;
+    }
+
     public static List<RoundDto> getRoundsForUser(int userId) {
         List<AttemptResultDto> userAttempts = getResultsForUser(userId);
         List<RoundDto> baseRounds = getRounds();
         List<RoundDto> userRounds = new ArrayList<>();
+        Set<Integer> adminLocked = adminLockedRounds();
         boolean prevRoundCompleted = true;
         for (RoundDto r : baseRounds) {
             long doneExams = userAttempts.stream()
@@ -1190,7 +1223,11 @@ public class InMemoryStore {
                     .count();
             String computedStatus;
             boolean computedOpen;
-            if (!prevRoundCompleted) {
+            if (adminLocked.contains(r.getId())) {
+                // Quản trị viên tạm khoá vòng này với mọi học sinh (các vòng sau cũng chưa mở)
+                computedStatus = "LOCKED";
+                computedOpen = false;
+            } else if (!prevRoundCompleted) {
                 computedStatus = "LOCKED";
                 computedOpen = false;
             } else if (doneExams >= 3) {

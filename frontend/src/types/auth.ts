@@ -8,6 +8,8 @@ export interface User {
   birthDate?: string;
   className?: string;
   role: Role;
+  /** ACTIVE | PENDING (giáo viên chờ quản trị viên duyệt) | LOCKED */
+  status?: 'ACTIVE' | 'PENDING' | 'LOCKED';
 }
 
 export interface LoginRequest {

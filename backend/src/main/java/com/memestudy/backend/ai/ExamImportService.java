@@ -154,6 +154,7 @@ public final class ExamImportService {
         }
         parts.add(Part.fromText("Hãy trích xuất các câu hỏi trắc nghiệm trong tài liệu trên theo đúng khuôn JSON."));
 
+        com.memestudy.backend.store.AiUsage.record(com.memestudy.backend.store.AiUsage.IMPORT);
         long started = System.currentTimeMillis();
         String raw = callGemini(SYSTEM_PROMPT, parts, 0.2f,
                 "Gemini không đọc được file này (lỗi %d). Thử file khác hoặc lưu lại dạng PDF.");
@@ -214,6 +215,7 @@ public final class ExamImportService {
         String n = notes == null ? "" : notes.trim();
         if (!n.isEmpty()) ask.append("Yêu cầu thêm của giáo viên: ").append(clip(n, 500)).append("\n");
 
+        com.memestudy.backend.store.AiUsage.record(com.memestudy.backend.store.AiUsage.GENERATE);
         long started = System.currentTimeMillis();
         String raw = callGemini(GENERATE_PROMPT, List.of(Part.fromText(ask.toString())), 0.7f,
                 "Gemini chưa soạn được đề (lỗi %d). Thử lại nhé.");
@@ -335,7 +337,7 @@ public final class ExamImportService {
     }
 
     /** Khuôn JSON bắt Gemini trả về (structured output). */
-    private static Map<String, Object> responseSchema() {
+    static Map<String, Object> responseSchema() {
         Map<String, Object> question = Map.of(
                 "type", "object",
                 "properties", Map.of(

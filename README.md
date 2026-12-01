@@ -31,14 +31,14 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
   - nút **"Hỏi Cú AI vì sao sai?"**.
 - Lịch sử bài làm; **nhận xét của giáo viên** hiện ở màn Kết quả.
 - **XP, cấp độ và chuỗi ngày học** tính thật từ bài đã làm (mỗi câu đúng +10 XP, ôn tập +2, ôn lỗi sai +3).
-- **Ôn tập nhanh / luyện theo chủ đề:** 10 câu (ngẫu nhiên, hoặc theo Từ vựng / Ngữ pháp / Nghe / Hình ảnh / Tự luận ngắn), chấm ngay từng câu kèm đáp án và lời giải; câu sai tự vào sổ tay lỗi sai, mỗi câu đúng +2 XP. Chỉ lấy câu của bài vòng thi và đề đã được xem lại (không lộ đáp án đề chưa làm).
+- **Ôn tập nhanh / luyện theo chủ đề:** 10 câu (ngẫu nhiên, hoặc theo Nghe / Hình ảnh / Tự luận ngắn; **Từ vựng → chọn chủ đề** (trường học, gia đình, động vật, sở thích, đồ ăn, thời tiết, cơ thể, nghề nghiệp, địa điểm, quần áo); **Ngữ pháp → chọn thì / điểm ngữ pháp** (hiện tại đơn, hiện tại tiếp diễn, quá khứ đơn, tương lai đơn, be going to, so sánh, can/must/should, giới từ) — mỗi mục có kho câu riêng, lần đầu Cú AI soạn câu và lưu lại), chấm ngay từng câu kèm đáp án và lời giải; câu sai tự vào sổ tay lỗi sai, mỗi câu đúng +2 XP. Chỉ lấy câu của bài vòng thi và đề đã được xem lại (không lộ đáp án đề chưa làm).
 - **Câu tự luận ngắn:** học sinh gõ câu trả lời; **AI (Gemini) chấm theo nghĩa** so với đáp án mẫu (khác cách diễn đạt, sai chính tả nhỏ vẫn đúng) và nhận xét ngắn bằng tiếng Việt.
 - **Sổ tay lỗi sai:** câu làm sai tự vào sổ, ôn lại theo hộp Leitner (đúng → gặp lại sau 1, 3, 7, 14 ngày; đúng ở hộp 5 là thuộc). Chỉ hiện câu thuộc đề đã được xem lại.
 - **Bảng xếp hạng XP:** lớp em / cả trường, 7 ngày qua / từ trước tới nay.
 - **Lớp của em:** nhập mã lớp thầy cô gửi để vào lớp và nhận đề giao riêng cho lớp.
 - Hồ sơ cá nhân: sửa thông tin, đổi mật khẩu.
 
-**Giáo viên / Quản trị**: giao diện tối giản (nền trắng, icon nét mảnh), 5 tab ở dưới:
+**Giáo viên**: giao diện tối giản (nền trắng, icon nét mảnh), 5 tab ở dưới. Giáo viên tự đăng ký phải **chờ quản trị viên duyệt**; **chỉ sửa / xoá / cài đặt đề mình tạo** (đề của người khác chỉ xem và nhân bản được):
 - **Tổng quan:** số học sinh, số đề đã giao, số bài đã nộp, điểm trung bình, các bài nộp gần đây.
 - **Đề thi:** lọc "Đề giáo viên giao" / "Bài của vòng thi" và tìm kiếm. Chạm vào đề để mở **Chi tiết đề**:
   - số liệu (trung bình, cao nhất, thấp nhất), **bảng điểm từng học sinh** (điểm, số câu đúng, thời gian làm, lúc nộp, nộp trễ, số lần rời ứng dụng);
@@ -71,6 +71,13 @@ Bài tập lớn môn Lập trình di động. Nhóm: **Minh Khánh**, **Chìu K
   2. **Gắn ảnh** (từ thư viện ảnh), **audio** (MP3/M4A/WAV…) hoặc **gõ lời đọc để máy đọc** (giọng tiếng Anh) cho từng câu: câu có audio / lời đọc thành câu nghe, câu có ảnh thành câu hình. Nghe thử được ngay trên màn soạn đề.
   3. Tạo bài kiểm tra; bài hiện ngay ở mục "Đề kiểm tra giáo viên giao" của học sinh.
 - Xoá đề đã tải lên.
+
+**Quản trị viên**: giao diện riêng, 5 tab:
+- **Tổng quan:** số học sinh / giáo viên / bài nộp / đề, học sinh hoạt động 7 ngày, biểu đồ bài nộp 14 ngày, lượt dùng AI (Gemini) theo loại, giáo viên và lớp có nhiều bài nộp; lối tắt tới giáo viên chờ duyệt, Nhật ký, Lớp học, Ngân hàng câu hỏi.
+- **Người dùng:** lọc Chờ duyệt / Giáo viên / Học sinh / Quản trị / Bị khoá, tìm kiếm; **duyệt giáo viên**, **khoá / mở khoá** (token cũ hết hiệu lực ngay), **đổi vai trò**, **đặt lại mật khẩu** (mật khẩu tạm hiện một lần), **tạo tài khoản giáo viên / quản trị**. Không tự khoá / hạ quyền chính mình, luôn còn ít nhất một quản trị viên.
+- **Đợt thi:** chọn đợt đang diễn ra, **tạo đợt mới** (tuỳ chọn nhân bản vòng + bài + câu hỏi từ đợt hiện tại), sửa vòng (tên, mô tả, thời gian), **tạm khoá vòng** với mọi học sinh, sửa câu hỏi / cài đặt bài của vòng.
+- **Đề thi:** quản lý mọi đề (kể cả của giáo viên khác).
+- **Nhật ký thao tác:** ai tạo / sửa / xoá đề, lớp, tài khoản, đợt thi, đăng nhập sai nhiều lần — lọc theo nhóm.
 
 **Khác**
 - Giao diện kiểu trò chơi (Figma "Style A"), có animation: mascot, chuyển câu, confetti, sao, điểm đếm tăng.
@@ -197,7 +204,7 @@ Mật khẩu cả 3 tài khoản là `123456`. Backend tự đặt lại mật k
 | --- | --- | --- |
 | Học sinh | `user` | Trang chủ, Vòng thi, Lịch sử, Cá nhân |
 | Giáo viên | `teacher` | Tổng quan, Đề thi (bảng điểm học sinh), Câu hỏi, Tài khoản, Soạn đề |
-| Quản trị | `admin` | Giống giáo viên |
+| Quản trị | `admin` | Tổng quan hệ thống, Người dùng, Đợt thi, Đề thi, Tài khoản (Nhật ký, Lớp học, Câu hỏi) |
 
 ## Biến môi trường
 
@@ -241,7 +248,8 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | GET | `/user-data` | Dữ liệu tổng hợp cho các màn học sinh (kèm XP, cấp độ, chuỗi ngày) |
 | GET | `/progress` | XP, cấp độ, chuỗi ngày học |
 | GET | `/practice/topics` | Số câu luyện được theo chủ đề |
-| POST | `/practice/start` | Bắt đầu phiên luyện tập `{ topic: vocab\|grammar\|listening\|image\|short\|mixed, count? }` → câu hỏi (không có đáp án) |
+| GET | `/practice/catalog` | Chủ đề từ vựng + thì ngữ pháp (kèm số câu trong kho) |
+| POST | `/practice/start` | Bắt đầu phiên luyện tập `{ topic: vocab\|grammar\|listening\|image\|short\|mixed, sub?, count? }` (`sub` = chủ đề từ vựng / thì) → câu hỏi (không có đáp án) |
 | POST | `/practice/{sessionId}/answer` | Chấm ngay một câu `{ questionId, choiceId? , answerText? }` |
 | POST | `/practice/{sessionId}/finish` | Kết thúc phiên, cộng XP |
 | GET | `/progress/leaderboard?scope=class\|all&period=week\|all` | Bảng xếp hạng XP |
@@ -267,6 +275,15 @@ Base URL: `http://<host>:8080/api`. Mọi API, trừ đăng nhập và đăng k�
 | POST | `/exams/{id}/duplicate` | Nhân bản đề → đề giáo viên mới, đang ẩn |
 | DELETE | `/exams/{id}/attempts/{attemptId}` | Cho học sinh làm lại (xoá một bài làm) |
 | GET | `/teacher/overview` | Số liệu màn Tổng quan của giáo viên |
+| GET | `/admin/stats` | (Quản trị) Số liệu toàn hệ thống |
+| GET / POST | `/admin/users` | (Quản trị) Danh sách tài khoản `?role=&status=&q=&page=` / tạo giáo viên, quản trị (mật khẩu tạm trả một lần) |
+| GET | `/admin/users/{id}` | (Quản trị) Chi tiết tài khoản: lớp, bài làm, đề đã tạo |
+| PUT | `/admin/users/{id}/status`, `/admin/users/{id}/role` | (Quản trị) Duyệt / khoá / mở khoá; đổi vai trò |
+| POST | `/admin/users/{id}/reset-password` | (Quản trị) Đặt lại mật khẩu (trả mật khẩu tạm một lần) |
+| GET / POST | `/admin/seasons` | (Quản trị) Đợt thi + vòng + bài / tạo đợt mới (`copyFrom` để nhân bản vòng) |
+| PUT / POST | `/admin/seasons/{id}`, `/admin/seasons/{id}/activate` | (Quản trị) Sửa đợt / chọn đợt đang diễn ra |
+| PUT | `/admin/rounds/{id}` | (Quản trị) Sửa vòng, `locked` = tạm khoá với mọi học sinh |
+| GET | `/admin/audit` | (Quản trị) Nhật ký thao tác `?action=&actorId=&before=&limit=` |
 | POST | `/media` | Giáo viên tải ảnh (≤ 3 MB) / audio (≤ 10 MB) dạng base64 → `{ url: "media:<id>" }`. Backend nhận dạng loại file theo nội dung |
 | GET | `/media/{id}` | Trả file ảnh / audio (không cần token, hỗ trợ `Range` để tua audio) |
 | POST | `/exams/import` | Gửi file đề (base64), AI tách câu hỏi, trả bản nháp |

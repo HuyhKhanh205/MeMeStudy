@@ -354,11 +354,34 @@ step1_test --quick  7/9  (2 trường hợp "nộp trễ" cần chờ 95 giây, 
 - `short_practice_test.py`: 32 trường hợp — thiếu đáp án mẫu → 400; học sinh không thấy đáp án mẫu trước khi nộp; "School Canten!" (sai chính tả) đúng; diễn đạt khác cùng nghĩa → AI chấm đúng; "green" ≠ "blue" sai, có nhận xét; điểm 3/4 = 75; lịch sử + xem lại có câu trả lời, nhận xét, đáp án mẫu; thống kê; luyện nghe 3 câu đều là câu nghe, không lộ đáp án, chấm ngay, 409 khi trả lời lại, 400 câu ngoài phiên, 404 phiên của người khác; câu sai vào sổ tay; tổng kết +2 XP; luyện tự luận "It is blue" khớp "blue"; ôn sổ tay câu tự luận bằng chữ → lên hộp 2. Database như cũ.
 - App web (backend thật, 390px): làm đề có 2 câu tự luận + 1 trắc nghiệm, màn Kết quả hiện câu trả lời / nhận xét / đáp án mẫu; Luyện tự luận: "so our teeth don't get dirty and we stay healthy" và "we have lunch at our school's cafeteria" được AI chấm đúng (2–3 giây); Ôn nhanh trắc nghiệm chấm ngay; giáo viên xem trước câu tự luận và đổi dạng câu ở màn Sửa câu hỏi. Console không lỗi. Đề thử đã xoá.
 
+**Từ vựng theo chủ đề, ngữ pháp theo thì (01/12, bổ sung):** chọn Từ vựng → danh sách 10 chủ đề; chọn Ngữ pháp → 8 thì / điểm ngữ pháp (`PracticeBank`, `GET /practice/catalog`, `POST /practice/start { topic, sub }`). Mỗi mục có kho câu riêng (`practice_questions`); kho dưới 20 câu thì Gemini (`gemini-3.5-flash-lite`, đổi bằng `GEMINI_PRACTICE_MODEL`) soạn thêm 12 câu bám sát mục đó và lưu lại. Đo: soạn 10–12 câu mất 3–4 giây; `practice_bank_test.py` — danh mục 10 / 8 mục, câu đúng chủ đề (vd "Con vật nào kêu be be…", "I ____ at home yesterday" → was), không lộ đáp án, chấm ngay có lời giải, database đề / câu / bài làm như cũ. App web: Từ vựng → Gia đình (Cú AI soạn mới, 3,3 giây), Ngữ pháp → Hiện tại tiếp diễn (3 giây).
+
 **Sự cố khi chạy lại bộ kiểm tra (01/12):** script `settings_test.py` (viết khi database chỉ có đề 9001) xoá mọi đề giáo viên trừ 9001 → mất 2 đề giáo viên tạo hôm đó: 9002 "Ôn tập nghe tiếng Anh" (1 câu, 1 bài nộp) và 9003 "Ôn tập Unit 5: Challenge - Thì Hiện tại đơn" (10 câu). MariaDB không bật binlog nên không khôi phục từ database được.
 - Đã lấy lại nội dung 11 câu (lựa chọn, lời đọc giọng máy), tên, hạn nộp, cài đặt từ bộ nhớ app web đang mở, tạo lại đúng mã 9002 / 9003 với cài đặt cũ, giao lại 9002 cho lớp 5A - 2026.
 - **Không lấy lại được:** lời giải và bài nộp (100 điểm) của 9002; đáp án đúng được suy ra từ nội dung câu / lời đọc (bản trích: `khoi-phuc-de-9002-9003.json`) — giáo viên nên xem lại.
 - Đã sửa các script kiểm tra: chỉ xoá đề do chính test tạo; sao lưu rồi trả lại dữ liệu thật (cài đặt bài 202, sổ tay / XP / luyện tập của tài khoản `user`); không còn giả định database trống. Chạy lại: dữ liệu trước và sau giống hệt nhau.
 - **Khuyến nghị:** bật binlog hoặc sao lưu định kỳ (`mariadb-dump memestudy > backup.sql`) trước khi chạy test trên database đang dùng thật; tốt nhất chạy test trên database riêng.
+
+### 2.12. Tách vai trò Quản trị viên (01/12/2026)
+
+**Vấn đề:** ADMIN dùng chung giao diện / quyền với giáo viên; `POST /auth/register` nhận `role` từ app nên ai cũng tự tạo được tài khoản ADMIN / TEACHER; giáo viên sửa / xoá được đề của nhau; đợt thi đang chạy ghi cứng `'2026-2027'`.
+
+**Đã làm:**
+- **Tài khoản:** cột `users.status` (ACTIVE / PENDING / LOCKED). Đăng ký: học sinh ACTIVE, giáo viên PENDING (màn "Đang chờ duyệt", nút Kiểm tra lại), ADMIN → 400. `AccountGuard` kiểm tra trạng thái ở mọi request có token (cache 30 giây, xoá cache khi admin đổi) → tài khoản bị khoá mất quyền ngay. `requireAdmin`.
+- **Phân quyền đề (`ExamAccess`):** người tạo = `teacher_assignments.teacher_id`; giáo viên chỉ quản lý đề mình tạo; bài của vòng chỉ quản trị viên; 6 endpoint ghi dữ liệu trả 403 khi không có quyền; danh sách / chi tiết đề có `ownerId`, `ownerName`, `canManage`; app có lọc "Đề của tôi" và ẩn nút sửa. Quản trị viên sửa được câu hỏi bài của vòng.
+- **Quản lý tài khoản (`/admin/users`):** danh sách / chi tiết, tạo giáo viên / quản trị (mật khẩu tạm một lần), duyệt, khoá / mở khoá, đổi vai trò, đặt lại mật khẩu; chặn tự khoá / tự hạ quyền và khoá admin cuối cùng.
+- **Đợt thi & vòng thi:** đợt đang diễn ra lấy theo `seasons.status = 'ACTIVE'`; cột mới `rounds.admin_locked` (cột `is_open` cũ bị cập nhật tự động theo tiến độ nên không dùng làm công tắc); tạo đợt mới có nhân bản vòng + bài + câu hỏi; chọn đợt đang diễn ra; vòng bị khoá thì học sinh không làm / ôn được (đề giáo viên giao không bị ảnh hưởng).
+- **Thống kê (`/admin/stats`)** + bảng `ai_usage` đếm lượt gọi Gemini (giải thích, đọc đề, soạn đề, chấm tự luận, soạn câu luyện tập).
+- **Nhật ký (`audit_log`, `/admin/audit`):** thao tác đề, lớp, tài khoản, đợt / vòng, đăng nhập sai ≥ 5 lần liên tiếp; không ghi mật khẩu.
+- **App:** `AdminNavigator` 5 tab (Tổng quan, Người dùng, Đợt thi, Đề thi, Tài khoản) + Chi tiết tài khoản, Sửa vòng, Nhật ký, Lớp học, Ngân hàng câu hỏi; dùng lại màn đề / lớp của giáo viên.
+
+**Kiểm tra (trên database RIÊNG `memestudy_test`, dựng từ bản sao lưu — database thật không bị đụng tới):**
+- `admin_test.py`: 53/53 — đăng ký ADMIN bị chặn, giáo viên chờ duyệt bị 403 rồi được duyệt; tạo giáo viên + mật khẩu tạm; đặt lại mật khẩu; tự khoá / tự đổi vai trò bị chặn; giáo viên khác sửa / xoá / cài đặt đề → 403, người tạo / admin → 200, giáo viên sửa bài vòng → 403, nhân bản đề người khác → bản sao thuộc mình; khoá tài khoản → token cũ 403 + không đăng nhập được; khoá vòng → học sinh thấy khoá và không làm được; tạo đợt mới (nhân bản đủ câu), kích hoạt → học sinh thấy vòng mới, trả lại đợt cũ; thống kê khớp SQL; nhật ký đủ thao tác, không có mật khẩu.
+- Phát hiện khi viết test: khôi phục bảng `rounds` bằng xoá + chèn lại làm database xoá dây chuyền đề / câu hỏi (ON DELETE CASCADE) — đã đổi sang khôi phục bằng UPDATE (`safe_db.UpdateSnapshot`); may là chạy trên database riêng.
+- App web (backend trỏ `memestudy_test`, 390px): admin xem Tổng quan → Người dùng (Chờ duyệt) → chi tiết → màn Đang chờ duyệt của giáo viên → duyệt → Kiểm tra lại vào giao diện giáo viên; giáo viên thấy "Đề của …" không có nút sửa; Đợt thi, Sửa vòng, Nhật ký; console không lỗi.
+- Bộ kiểm tra cũ chạy lại trên `memestudy_test` qua `run_on_testdb.py`.
+
+**Lưu ý dữ liệu:** đề 9002 / 9003 khôi phục hôm nay được gán cho tài khoản `teacher`; nếu đề gốc do giáo viên khác tạo, quản trị viên có thể nhân bản cho đúng người hoặc sửa `teacher_assignments.teacher_id`.
 
 ## 3. Kế hoạch deploy
 
