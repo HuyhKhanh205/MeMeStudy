@@ -43,6 +43,27 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<UserStackParamList>
 >;
 
+function shortTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+}
+
+/** Lịch quản trị viên đặt cho bài của vòng: chưa tới giờ mở / đã đóng → nhãn + lời báo; còn làm được → null. */
+function scheduleBlock(exam: Exam): { label: string; message: string } | null {
+  if (exam.status === 'SCHEDULED') {
+    const at = shortTime(exam.openAt);
+    return { label: at ? `Mở lúc ${at}` : 'Chưa tới giờ mở', message: `Bài này mở lúc ${at || 'sau'}. Quay lại sau nhé!` };
+  }
+  if (exam.status === 'CLOSED') {
+    const at = shortTime(exam.closeAt);
+    return { label: 'Đã đóng', message: `Bài này đã đóng${at ? ` lúc ${at}` : ''}, không làm chính thức được nữa.` };
+  }
+  return null;
+}
+
 function notifyUser(title: string, message: string) {
   void showAlert(title, message);
 }
@@ -131,6 +152,11 @@ export default function RoundListScreen({ navigation, route }: Props) {
       );
       return;
     }
+    const block = scheduleBlock(exam);
+    if (block) {
+      notifyUser('Chưa làm được', block.message);
+      return;
+    }
 
     (navigation.navigate as any)('Exam', {
       roundId: round.id,
@@ -183,8 +209,10 @@ export default function RoundListScreen({ navigation, route }: Props) {
   const renderExamItem = (round: SeasonRound, exam: Exam) => {
     const status = getExamStatus(round, exam, attempts);
     const isCompleted = status === 'COMPLETED';
-    const isAvailable = status === 'AVAILABLE';
+    const block = status === 'AVAILABLE' ? scheduleBlock(exam) : null;
+    const isAvailable = status === 'AVAILABLE' && !block;
     const isLocked = status === 'LOCKED';
+    const antiCheat = exam.preventScreenshot || (exam.maxLeaves ?? 0) > 0;
 
     const attempt = attempts.find(
       (a) => a.roundId === round.id && a.examId === exam.id
@@ -210,7 +238,15 @@ export default function RoundListScreen({ navigation, route }: Props) {
             </Text>
             <Text style={styles.examMeta}>
               {exam.questionCount} câu · {exam.durationMinutes} phút
+              {!isCompleted && exam.closeAt && !block ? ` · Hạn ${shortTime(exam.closeAt)}` : ''}
             </Text>
+            {!isCompleted && antiCheat ? (
+              <Text style={styles.examMeta}>
+                🛡️ Chống gian lận
+                {exam.preventScreenshot ? ' · không chụp màn hình' : ''}
+                {(exam.maxLeaves ?? 0) > 0 ? ` · rời app quá ${exam.maxLeaves} lần sẽ tự nộp` : ''}
+              </Text>
+            ) : null}
 
             {/* Trạng thái bài */}
             {isCompleted && (
@@ -229,6 +265,13 @@ export default function RoundListScreen({ navigation, route }: Props) {
               <View style={styles.statusAvailableBadge}>
                 <Ionicons name="sparkles" size={13} color="#ea580c" />
                 <Text style={styles.statusAvailableText}>Sẵn sàng làm</Text>
+              </View>
+            )}
+
+            {block && (
+              <View style={styles.statusLockedBadge}>
+                <Ionicons name="time-outline" size={13} color="#64748b" />
+                <Text style={styles.statusLockedText}>{block.label}</Text>
               </View>
             )}
 
@@ -268,6 +311,17 @@ export default function RoundListScreen({ navigation, route }: Props) {
               style={styles.startExamBtn}
             >
               <Text style={styles.startExamText}>Làm bài</Text>
+            </Pressable>
+          ) : block ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => notifyUser('Chưa làm được', block.message)}
+              style={styles.lockedBtn}
+            >
+              <Ionicons name="time-outline" size={13} color="#94a3b8" />
+              <Text style={styles.lockedBtnText}>
+                {exam.status === 'CLOSED' ? 'Đã đóng' : 'Chưa mở'}
+              </Text>
             </Pressable>
           ) : (
             <Pressable

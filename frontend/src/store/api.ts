@@ -32,6 +32,7 @@ import type {
   ExamDetail,
   ExamDraft,
   ExamImportRequest,
+  ExamSettings,
   ExamSettingsUpdate,
   ExamSummary,
   GenerateExamRequest,
@@ -439,6 +440,11 @@ export const api = createApi({
       ],
     }),
 
+    updateRoundSettings: build.mutation<{ updated: number }, { id: number; body: ExamSettings }>({
+      queryFn: ({ id, body }) => run(() => adminService.updateRoundSettings(id, body)),
+      invalidatesTags: ['Exam', { type: 'Admin', id: 'AUDIT' }, { type: 'Round', id: 'LIST' }],
+    }),
+
     getAuditLog: build.query<AuditEntry[], { action?: string; before?: number; limit?: number }>({
       queryFn: (params) => run(() => adminService.audit(params)),
       providesTags: [{ type: 'Admin', id: 'AUDIT' }],
@@ -495,6 +501,7 @@ export const {
   useCreateSeasonMutation,
   useActivateSeasonMutation,
   useUpdateRoundMutation,
+  useUpdateRoundSettingsMutation,
   useGetAuditLogQuery,
   useGetProgressQuery,
   useGetLeaderboardQuery,
