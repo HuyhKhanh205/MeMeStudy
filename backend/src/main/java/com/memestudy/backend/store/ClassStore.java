@@ -398,16 +398,25 @@ public final class ClassStore {
         }
     }
 
-    /** Đề đã giao cho lớp mà học sinh này KHÔNG ở lớp nào trong đó. */
+    /** Đề giáo viên giao mà học sinh này KHÔNG được thấy / làm (chưa ở lớp được giao). */
     public static Set<Integer> blockedExams(int userId) {
         Set<Integer> out = new HashSet<>();
         if (!DatabaseManager.isMariaDbAvailable()) return out;
+        // Đề giáo viên tạo (exam_order = 0) chỉ dành cho học sinh ĐÃ VÀO LỚP:
+        //  - đề đã chọn lớp  → học sinh thuộc một trong các lớp đó;
+        //  - đề chưa chọn lớp → học sinh thuộc một lớp bất kỳ của giáo viên tạo đề.
+        // Học sinh chưa vào lớp nào không thấy đề giáo viên giao. Bài của vòng thi không bị chặn ở đây.
         try (Connection conn = DatabaseManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(
-                     "SELECT DISTINCT ec.exam_id FROM exam_classes ec WHERE NOT EXISTS ("
-                             + " SELECT 1 FROM exam_classes ec2 JOIN class_members m ON m.class_id = ec2.class_id"
-                             + " WHERE ec2.exam_id = ec.exam_id AND m.user_id = ?)")) {
+                     "SELECT e.id FROM exams e WHERE e.exam_order = 0 AND NOT ("
+                             + " EXISTS (SELECT 1 FROM exam_classes ec JOIN class_members m ON m.class_id = ec.class_id"
+                             + "         WHERE ec.exam_id = e.id AND m.user_id = ?)"
+                             + " OR (NOT EXISTS (SELECT 1 FROM exam_classes ec WHERE ec.exam_id = e.id)"
+                             + "     AND EXISTS (SELECT 1 FROM teacher_assignments ta JOIN classes c ON c.teacher_id = ta.teacher_id"
+                             + "                 JOIN class_members m ON m.class_id = c.id"
+                             + "                 WHERE ta.exam_id = e.id AND m.user_id = ?)))")) {
             ps.setInt(1, userId);
+            ps.setInt(2, userId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) out.add(rs.getInt(1));
             }

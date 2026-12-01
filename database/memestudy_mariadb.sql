@@ -12,6 +12,7 @@ CREATE DATABASE IF NOT EXISTS memestudy
 USE memestudy;
 
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS active_attempts;
 DROP TABLE IF EXISTS ai_usage;
 DROP TABLE IF EXISTS audit_log;
 DROP TABLE IF EXISTS practice_questions;
@@ -312,6 +313,25 @@ CREATE TABLE ai_usage (
   kind VARCHAR(20) NOT NULL,
   count INT NOT NULL DEFAULT 0,
   PRIMARY KEY (day, kind)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Lượt thi đang làm (chưa nộp) + bản nháp đáp án: thoát giữa chừng rồi vào lại thì làm tiếp; quá giờ thì tự nộp
+CREATE TABLE active_attempts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  season_id VARCHAR(20) DEFAULT NULL,
+  round_id INT NOT NULL,
+  exam_id INT NOT NULL,
+  exam_order INT NOT NULL DEFAULT 0,
+  round_title VARCHAR(255) DEFAULT NULL,
+  exam_title VARCHAR(255) DEFAULT NULL,
+  mode VARCHAR(10) NOT NULL DEFAULT 'exam',
+  started_at BIGINT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  draft MEDIUMTEXT DEFAULT NULL,
+  leave_count INT NOT NULL DEFAULT 0,
+  KEY idx_active_user_exam (user_id, exam_id),
+  CONSTRAINT fk_active_attempt_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================================================

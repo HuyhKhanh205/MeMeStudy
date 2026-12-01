@@ -219,6 +219,15 @@ export const mockApi = {
   },
 
   /**
+   * Lưu nháp đáp án của lượt đang làm (PUT /attempts/{id}/draft) — thoát giữa chừng rồi vào lại trong giờ thì làm
+   * tiếp; hết giờ không quay lại thì máy chủ tự nộp với bản nháp. Chế độ mock: không làm gì.
+   */
+  async saveDraft(attemptId: number, answers: SubmitRequest['answers'], leaveCount: number): Promise<void> {
+    if (config.useMock) return;
+    await http.put(`/attempts/${attemptId}/draft`, { answers, leaveCount }, { timeout: 8_000 });
+  },
+
+  /**
    * Nộp bài thi: chấm điểm (thang 100, mỗi câu đúng = 10đ), lưu vào MariaDB / store và trả về AttemptResult
    */
   async submitAttempt(

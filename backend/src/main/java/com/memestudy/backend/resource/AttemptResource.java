@@ -13,6 +13,7 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.POST;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -59,117 +60,71 @@ public class AttemptResource {
                     .entity(ApiResponse.error("Bạn không có quyền nộp lượt thi này."))
                     .build();
         }
-        if ("SUBMITTED".equalsIgnoreCase(attempt.getStatus())) {
-            return Response.status(Response.Status.CONFLICT)
-                    .entity(ApiResponse.error("Bài thi đã được nộp trước đó."))
-                    .build();
-        }
-
-        attempt.setStatus("SUBMITTED");
-
-        List<SubmitRequestDto.AnswerItem> submittedAnswers =
-                body != null && body.getAnswers() != null ? body.getAnswers() : List.of();
-
-        List<AttemptResultDto.QuestionReviewItem> review = new ArrayList<>();
-        int correctCount = 0;
-        java.util.Map<Integer, QuestionDto> byId = new java.util.HashMap<>();
-        for (QuestionDto fq : InMemoryStore.getQuestions()) byId.put(fq.getId(), fq);
-        // Câu tự luận ngắn: gom lại chấm một lượt (Gemini so nghĩa với đáp án mẫu)
-        List<Integer> shortIndexes = new ArrayList<>();
-        List<com.memestudy.backend.ai.ShortAnswerGrader.Item> shortItems = new ArrayList<>();
-
-        for (QuestionDto q : attempt.getQuestions()) {
-            QuestionDto fullQuestion = byId.get(q.getId());
-            Integer selectedChoiceId = null;
-            String answerText = null;
-            for (SubmitRequestDto.AnswerItem ans : submittedAnswers) {
-                if (ans.getQuestionId() == q.getId()) {
-                    selectedChoiceId = ans.getChoiceId();
-                    answerText = ans.getAnswerText();
-                    break;
+        AttemptResultDto result;
+        // Khoá theo lượt: hai lần bấm nộp / tự nộp quá giờ chạy cùng lúc thì chỉ một lần được chấm
+        synchronized (attempt) {
+            if ("SUBMITTED".equalsIgnoreCase(attempt.getStatus())) {
+                return Response.status(Response.Status.CONFLICT)
+                        .entity(ApiResponse.error("Bài thi đã được nộp trước đó."))
+                        .build();
+            }
+            int leaves = body != null && body.getLeaveCount() != null ? body.getLeaveCount() : 0;
+            try {
+                // Lần rời bài đã ghi trong bản nháp (vd. thoát giữa chừng rồi vào lại) cũng được tính
+                if (com.memestudy.backend.db.DatabaseManager.isMariaDbAvailable()) {
+                    leaves = Math.max(leaves, com.memestudy.backend.store.ActiveAttemptStore.draft(attemptId).leaveCount());
                 }
+            } catch (Exception ignored) {
+                // không đọc được bản nháp → dùng số app gửi
             }
-            if (fullQuestion != null && fullQuestion.isShortAnswer()) {
-                String text = answerText == null ? "" : answerText.trim();
-                if (text.length() > com.memestudy.backend.ai.ShortAnswerGrader.MAX_ANSWER_CHARS) {
-                    text = text.substring(0, com.memestudy.backend.ai.ShortAnswerGrader.MAX_ANSWER_CHARS);
-                }
-                AttemptResultDto.QuestionReviewItem item = new AttemptResultDto.QuestionReviewItem(q.getId(), false, null);
-                item.setAnswerText(text.isEmpty() ? null : text);
-                shortIndexes.add(review.size());
-                shortItems.add(new com.memestudy.backend.ai.ShortAnswerGrader.Item(
-                        fullQuestion.getContent(), fullQuestion.getAnswerText(), text));
-                review.add(item);
-                continue;
-            }
-            boolean isCorrect = fullQuestion != null
-                    && fullQuestion.getCorrectChoiceId() != null
-                    && selectedChoiceId != null
-                    && fullQuestion.getCorrectChoiceId().equals(selectedChoiceId);
-
-            if (isCorrect) {
-                correctCount++;
-            }
-            review.add(new AttemptResultDto.QuestionReviewItem(q.getId(), isCorrect, selectedChoiceId));
+            result = com.memestudy.backend.store.AttemptGrading.finish(attempt,
+                    body != null ? body.getAnswers() : null, leaves, false);
         }
-        if (!shortItems.isEmpty()) {
-            List<com.memestudy.backend.ai.ShortAnswerGrader.Grade> grades =
-                    com.memestudy.backend.ai.ShortAnswerGrader.gradeAll(shortItems);
-            for (int k = 0; k < grades.size(); k++) {
-                AttemptResultDto.QuestionReviewItem item = review.get(shortIndexes.get(k));
-                item.setCorrect(grades.get(k).correct());
-                item.setFeedback(grades.get(k).feedback());
-                if (grades.get(k).correct()) correctCount++;
-            }
-        }
-
-        int totalQuestions = attempt.getQuestions().isEmpty() ? 10 : attempt.getQuestions().size();
-        // Thang điểm 100 theo tỉ lệ câu đúng (đề 10 câu: mỗi câu 10 điểm; đề giáo viên tải lên có thể khác 10 câu)
-        int score = (int) Math.round(correctCount * 100.0 / totalQuestions);
-        String submittedAt = Instant.now().toString();
-        // Thời gian làm bài do MÁY CHỦ tính (lúc bắt đầu → lúc nộp), không tin số app gửi lên.
-        // Nộp quá giờ quá 30 giây (bù độ trễ mạng) vẫn nhận nhưng ghi số giây trễ để giáo viên thấy.
-        long nowMs = System.currentTimeMillis();
-        Integer durationSecs = body != null && body.getDurationSeconds() != null ? body.getDurationSeconds() : 420;
-        int lateSecs = 0;
-        try {
-            long started = Instant.parse(attempt.getStartedAt()).toEpochMilli();
-            long expires = Instant.parse(attempt.getExpiresAt()).toEpochMilli();
-            durationSecs = (int) Math.max(0, (nowMs - started) / 1000);
-            long over = (nowMs - expires) / 1000 - 30;
-            lateSecs = (int) Math.max(0, over);
-        } catch (Exception ignored) {
-            // lượt thi cũ không có mốc giờ → giữ số app gửi
-        }
-        int leaves = body != null && body.getLeaveCount() != null ? Math.max(0, Math.min(999, body.getLeaveCount())) : 0;
-        // Chế độ lấy từ lúc bắt đầu (máy chủ đã kiểm tra quyền), không tin giá trị app gửi lúc nộp
-        String mode = attempt.getMode() != null ? attempt.getMode() : "exam";
-
-        AttemptResultDto result = new AttemptResultDto(
-                attempt.getId(),
-                attempt.getUserId(),
-                attempt.getSeasonId() != null ? attempt.getSeasonId() : "2026-2027",
-                attempt.getRoundId(),
-                attempt.getExamId(),
-                attempt.getRoundTitle(),
-                attempt.getExamTitle() != null ? attempt.getExamTitle() : ("Bài " + attempt.getExamOrder()),
-                attempt.getExamOrder(),
-                score,
-                correctCount,
-                totalQuestions,
-                submittedAt,
-                durationSecs,
-                mode,
-                review
-        );
-        result.setLateSeconds(lateSecs);
-        result.setLeaveCount(leaves);
-
-        InMemoryStore.addResultForUser(attempt.getUserId(), result);
         // Trả về theo cài đặt đề: chưa tới lúc xem điểm / xem lại thì che (bài vẫn được lưu đầy đủ)
         AttemptResultDto visible = StudentView.mask(result,
                 ExamSettingsStore.get(attempt.getExamId()), System.currentTimeMillis());
         return Response.ok(ApiResponse.ok(visible)).build();
+    }
+
+    /**
+     * Lưu nháp đáp án của lượt đang làm (app gọi mỗi khi học sinh chọn / gõ, và khi bấm thoát giữa chừng)
+     * → vào lại trong thời gian làm bài thì làm tiếp với đáp án cũ; hết giờ không quay lại thì bài tự nộp với bản nháp.
+     */
+    @PUT
+    @Path("/{attemptId}/draft")
+    public Response saveDraft(
+            @PathParam("attemptId") int attemptId,
+            SubmitRequestDto body,
+            @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader
+    ) {
+        int userId = JwtUtil.requireUserId(authHeader);
+        AttemptDto attempt = InMemoryStore.getActiveAttempt(attemptId);
+        if (attempt == null) {
+            return Response.status(Response.Status.NOT_FOUND).entity(ApiResponse.error("Không tìm thấy lượt thi.")).build();
+        }
+        if (attempt.getUserId() != userId) {
+            return Response.status(Response.Status.FORBIDDEN).entity(ApiResponse.error("Không phải lượt thi của bạn.")).build();
+        }
+        if ("SUBMITTED".equalsIgnoreCase(attempt.getStatus())) {
+            return Response.status(Response.Status.CONFLICT).entity(ApiResponse.error("Bài thi đã được nộp.")).build();
+        }
+        if (!com.memestudy.backend.db.DatabaseManager.isMariaDbAvailable()) {
+            return Response.ok(ApiResponse.ok(java.util.Map.of("saved", false))).build();
+        }
+        try {
+            java.util.List<SubmitRequestDto.AnswerItem> answers = body != null && body.getAnswers() != null
+                    ? body.getAnswers() : java.util.List.of();
+            if (answers.size() > 500) {
+                return Response.status(Response.Status.BAD_REQUEST).entity(ApiResponse.error("Bản nháp quá lớn.")).build();
+            }
+            com.memestudy.backend.store.ActiveAttemptStore.saveDraft(attemptId, answers,
+                    body != null && body.getLeaveCount() != null ? body.getLeaveCount() : 0);
+            return Response.ok(ApiResponse.ok(java.util.Map.of("saved", true, "expiresAt", attempt.getExpiresAt()))).build();
+        } catch (Exception e) {
+            System.err.println("[MariaDB] saveDraft error: " + e.getMessage());
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(ApiResponse.error("Không lưu được bản nháp.")).build();
+        }
     }
 
     @GET

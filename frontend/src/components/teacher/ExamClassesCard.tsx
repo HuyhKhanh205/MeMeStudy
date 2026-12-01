@@ -13,7 +13,7 @@ import { FieldLabel, FormCard } from './form';
 
 /**
  * Giao đề cho lớp: chọn lớp rồi bấm Lưu (lưu riêng, không cần bấm “Lưu cài đặt”).
- * Không chọn lớp nào = mọi học sinh thấy đề.
+ * Không chọn lớp nào = học sinh ở mọi lớp của giáo viên tạo đề thấy đề (học sinh chưa vào lớp không thấy).
  */
 export default function ExamClassesCard({ examId }: { examId: number }) {
   const classes = useGetClassesQuery();
@@ -43,7 +43,7 @@ export default function ExamClassesCard({ examId }: { examId: number }) {
     setDraft(null);
     setMessage(
       selected.length === 0
-        ? 'Đã lưu: mọi học sinh thấy đề.'
+        ? 'Đã lưu: học sinh ở mọi lớp của bạn thấy đề.'
         : `Đã lưu: giao cho ${selected.length} lớp.`,
     );
   };
@@ -55,7 +55,7 @@ export default function ExamClassesCard({ examId }: { examId: number }) {
         label="Giao cho lớp"
         hint={
           selected.length === 0
-            ? 'Chưa chọn lớp nào — mọi học sinh đều thấy đề.'
+            ? 'Chưa chọn lớp nào — học sinh ở mọi lớp của bạn thấy đề (học sinh chưa vào lớp không thấy).'
             : `Chỉ học sinh trong ${selected.length} lớp đã chọn thấy và làm được đề.`
         }
       />

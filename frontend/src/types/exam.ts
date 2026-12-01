@@ -33,6 +33,12 @@ export interface Attempt {
   /** Hạn nộp (ISO) = startedAt + durationMinutes. */
   expiresAt: string;
   questions: Question[];
+  /** true = máy chủ trả lại lượt làm dở (học sinh thoát giữa chừng rồi vào lại trong giờ). */
+  resumed?: boolean;
+  /** Đáp án đã lưu nháp của lượt làm dở. */
+  draft?: SubmitAnswer[];
+  /** Số lần đã rời bài (chống gian lận) của lượt làm dở. */
+  leaveCount?: number;
 }
 
 export interface SubmitAnswer {

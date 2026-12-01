@@ -23,6 +23,7 @@ Backend Java 17 (Tomcat 10.1 nhúng + Jersey). Mã nguồn các endpoint: `backe
 | PUT | `/auth/password` | Đổi mật khẩu |
 | GET | `/rounds`, `/rounds/{id}` | Danh sách / chi tiết vòng thi |
 | POST | `/rounds/{roundId}/attempts?examId=&mode=` | Bắt đầu làm bài (`mode=practice` để ôn tập), máy chủ kiểm tra cài đặt đề; không trả đáp án đúng |
+| PUT | `/attempts/{id}/draft` | Lưu nháp đáp án của lượt đang làm `{ answers, leaveCount }` — thoát giữa chừng rồi vào lại trong giờ thì làm tiếp; hết giờ không quay lại thì máy chủ tự nộp với bản nháp |
 | POST | `/attempts/{id}/submit` | Nộp bài, chấm điểm (câu tự luận gửi `answerText`, AI chấm theo nghĩa) |
 | GET | `/attempts` | Lịch sử bài làm |
 | GET | `/attempts/{id}/review` | Xem lại đáp án |
