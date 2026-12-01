@@ -21,7 +21,8 @@ import java.util.Map;
  *
  * <pre>
  * GET  /practice/topics                              → số câu luyện được theo chủ đề
- * POST /practice/start { topic, count? }             → phiên mới: { sessionId, title, questions (không có đáp án) }
+ * GET  /practice/catalog                            → chủ đề từ vựng + thì ngữ pháp
+ * POST /practice/start { topic, sub?, count? }       → phiên mới (sub: chủ đề từ vựng / thì, lấy từ kho riêng): { sessionId, title, questions (không có đáp án) }
  * POST /practice/{sessionId}/answer { questionId, choiceId? , answerText? } → chấm ngay câu đó
  * POST /practice/{sessionId}/finish                  → tổng kết, cộng XP
  * </pre>
@@ -35,6 +36,10 @@ public class PracticeResource {
     public static class StartRequest {
         private String topic;
         private Integer count;
+        /** Chủ đề từ vựng / thì ngữ pháp (key trong /practice/catalog) */
+        private String sub;
+        public String getSub() { return sub; }
+        public void setSub(String sub) { this.sub = sub; }
         public String getTopic() { return topic; }
         public void setTopic(String topic) { this.topic = topic; }
         public Integer getCount() { return count; }
@@ -58,6 +63,14 @@ public class PracticeResource {
         return Response.status(status).entity(ApiResponse.error(message)).build();
     }
 
+    /** Danh mục chủ đề từ vựng + thì / điểm ngữ pháp (kèm số câu đã có trong kho). */
+    @GET
+    @Path("/catalog")
+    public Response catalog(@HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
+        JwtUtil.requireUserId(authHeader);
+        return Response.ok(ApiResponse.ok(com.memestudy.backend.store.PracticeBank.catalog())).build();
+    }
+
     @GET
     @Path("/topics")
     public Response topics(@HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
@@ -69,8 +82,14 @@ public class PracticeResource {
     @Path("/start")
     public Response start(StartRequest body, @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader) {
         int userId = JwtUtil.requireUserId(authHeader);
-        Map<String, Object> session = PracticeStore.start(userId, body == null ? null : body.getTopic(),
-                body == null || body.getCount() == null ? 10 : body.getCount());
+        Map<String, Object> session;
+        try {
+            session = PracticeStore.start(userId, body == null ? null : body.getTopic(), body == null ? null : body.getSub(),
+                    body == null || body.getCount() == null ? 10 : body.getCount());
+        } catch (Exception e) {
+            System.err.println("[Practice] start error: " + e.getMessage());
+            return error(500, "Không lấy được câu luyện tập. Thử lại nhé.");
+        }
         if (session == null) return error(400, "Chủ đề không hợp lệ.");
         return Response.ok(ApiResponse.ok(session)).build();
     }

@@ -255,6 +255,10 @@ public final class ExamSettingsStore {
         "ALTER TABLE questions ADD COLUMN IF NOT EXISTS answer_text VARCHAR(1000) DEFAULT NULL",
         "ALTER TABLE attempt_answers ADD COLUMN IF NOT EXISTS answer_text VARCHAR(500) DEFAULT NULL",
         "ALTER TABLE attempt_answers ADD COLUMN IF NOT EXISTS feedback VARCHAR(500) DEFAULT NULL",
+        // Trạng thái tài khoản: ACTIVE | PENDING (giáo viên chờ duyệt) | LOCKED
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(10) NOT NULL DEFAULT 'ACTIVE'",
+        // Quản trị viên khoá vòng với mọi học sinh (cột is_open bị cập nhật tự động theo tiến độ nên không dùng được)
+        "ALTER TABLE rounds ADD COLUMN IF NOT EXISTS admin_locked BOOLEAN NOT NULL DEFAULT FALSE",
     };
 
     /** DDL dùng cho script SQL và tự tạo bảng ở database cũ. */

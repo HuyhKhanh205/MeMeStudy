@@ -54,7 +54,7 @@ public class MediaResource {
             b64 = b64.substring(comma + 1);
         }
         if ((long) b64.length() * 3 / 4 > MediaStore.MAX_AUDIO_BYTES + 4) {
-            return error(Response.Status.REQUEST_ENTITY_TOO_LARGE, "File quá lớn (ảnh tối đa 3 MB, audio tối đa 10 MB).");
+            return error(Response.Status.REQUEST_ENTITY_TOO_LARGE, "File quá lớn (ảnh tối đa 3 MB, audio tối đa 5 MB).");
         }
         byte[] data;
         try {
@@ -70,7 +70,7 @@ public class MediaResource {
         }
         if (data.length > MediaStore.maxBytes(detected.kind())) {
             return error(Response.Status.REQUEST_ENTITY_TOO_LARGE, MediaStore.KIND_AUDIO.equals(detected.kind())
-                    ? "Audio quá lớn (tối đa 10 MB)."
+                    ? "Audio quá lớn (tối đa 5 MB)."
                     : "Ảnh quá lớn (tối đa 3 MB).");
         }
 

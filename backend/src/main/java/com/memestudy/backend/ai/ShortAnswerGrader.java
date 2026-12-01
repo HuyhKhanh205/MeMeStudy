@@ -248,6 +248,7 @@ public final class ShortAnswerGrader {
                 .thinkingConfig(ThinkingConfig.builder().thinkingLevel(new ThinkingLevel(ThinkingLevel.Known.MINIMAL)).build())
                 .httpOptions(HttpOptions.builder().timeout(GEMINI_TIMEOUT_MS).build())
                 .build();
+        com.memestudy.backend.store.AiUsage.record(com.memestudy.backend.store.AiUsage.GRADE);
         long started = System.currentTimeMillis();
         try {
             // Model nhẹ, nhanh riêng cho việc chấm (1–3 giây); đổi bằng GEMINI_GRADER_MODEL nếu cần

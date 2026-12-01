@@ -124,6 +124,8 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
 
   const { exam, stats, results, questions } = data;
   const isTeacherExam = exam.source === 'TEACHER';
+  // Giáo viên chỉ sửa đề mình tạo; bài của vòng chỉ quản trị viên sửa (máy chủ cũng chặn)
+  const canManage = exam.canManage !== false;
 
   const removeExam = async () => {
     const ok = await confirm(
@@ -265,6 +267,13 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
         />
         <Text style={teacherStyles.title}>{exam.title}</Text>
         <Text style={teacherStyles.muted}>{info.join(' · ')}</Text>
+        {!canManage ? (
+          <Text style={teacherStyles.muted}>
+            {exam.ownerName
+              ? `Đề của ${exam.ownerName} — bạn chỉ xem và nhân bản được.`
+              : 'Bài của vòng thi — chỉ quản trị viên sửa được. Bạn có thể nhân bản để dùng.'}
+          </Text>
+        ) : null}
         <View style={styles.badges}>
           <StatusBadge status={exam.status} />
           {settingBadges(data).map((b) => (
@@ -274,13 +283,15 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
       </View>
 
       <View style={styles.actions}>
-        <ActionButton
-          icon="settings-outline"
-          label="Cài đặt đề"
-          primary
-          onPress={() => navigation.navigate('ExamSettings', { examId: exam.id })}
-        />
-        {isTeacherExam ? (
+        {canManage ? (
+          <ActionButton
+            icon="settings-outline"
+            label="Cài đặt đề"
+            primary
+            onPress={() => navigation.navigate('ExamSettings', { examId: exam.id })}
+          />
+        ) : null}
+        {isTeacherExam && canManage ? (
           <ActionButton
             icon={settings.visible ? 'eye-off-outline' : 'eye-outline'}
             label={
@@ -294,7 +305,7 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
             disabled={updateState.isLoading}
           />
         ) : null}
-        {isTeacherExam ? (
+        {canManage && (isTeacherExam || exam.order > 0) ? (
           <ActionButton
             icon="create-outline"
             label="Sửa câu hỏi"
@@ -366,8 +377,8 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
                   .join(' · ')}
                 // Không đặt nút con trong dòng (web cấm <button> lồng nhau): cho làm lại nằm trong ô thao tác
                 trailing={<ScoreBadge score={r.score} />}
-                onPress={() => openComment(r)}
-                accessibilityLabel={`Hạng ${i + 1}: ${r.studentName}, ${r.score} điểm, đúng ${r.correctCount} trên ${r.totalQuestions} câu. Chạm để nhận xét hoặc cho làm lại`}
+                onPress={canManage ? () => openComment(r) : undefined}
+                accessibilityLabel={`Hạng ${i + 1}: ${r.studentName}, ${r.score} điểm, đúng ${r.correctCount} trên ${r.totalQuestions} câu${canManage ? '. Chạm để nhận xét hoặc cho làm lại' : ''}`}
               />
             ))}
           </RowGroup>
@@ -420,7 +431,7 @@ export default function ExamDetailScreen({ route, navigation }: Props) {
         ))
       )}
 
-      {isTeacherExam ? (
+      {isTeacherExam && canManage ? (
         <View style={styles.danger}>
           <Pressable
             accessibilityRole="button"

@@ -1,0 +1,29 @@
+# Render Blueprint — MeMeStudy (web + API trong một service, database ở TiDB Cloud Starter).
+# Hướng dẫn từng bước: docs/deploy-render-tidb.md
+#
+# Render đọc file này khi tạo "New → Blueprint" từ repo GitHub. Các biến "sync: false" sẽ được hỏi
+# trên trang tạo Blueprint (KHÔNG ghi mật khẩu / key vào file này).
+services:
+  - type: web
+    runtime: docker
+    name: memestudy
+    plan: free                 # 512 MB RAM, ngủ sau 15 phút không có truy cập
+    region: singapore          # gần TiDB Cloud vùng AWS Singapore (ap-southeast-1)
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit  # push lên nhánh đã chọn → tự build + deploy lại
+    envVars:
+      # Chuỗi bí mật ký token đăng nhập — Render tự sinh, không cần nhập
+      - key: JWT_SECRET
+        generateValue: true
+      # jdbc:mariadb://<HOST TiDB>:4000/memestudy?sslMode=verify-full&pool=true&maxPoolSize=8&minPoolSize=0&maxIdleTime=300&useUnicode=true&characterEncoding=UTF-8
+      - key: DB_URL
+        sync: false
+      # Dạng xxxxxxxx.root (lấy ở nút Connect của cluster TiDB)
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      # Key Gemini (nên tạo key riêng cho server). Bỏ trống thì AI dùng lời giải có sẵn / chấm theo từ khoá
+      - key: GOOGLE_API_KEY
+        sync: false

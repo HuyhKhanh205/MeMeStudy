@@ -35,6 +35,15 @@ if ($Build -or -not (Test-Path (Join-Path $dist 'index.html'))) {
     }
 }
 
+# Cổng đang có backend cũ chạy → backend mới không mở được cổng và app vẫn gọi bản cũ (thiếu API mới)
+$busy = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($busy) {
+    $old = Get-Process -Id $busy.OwningProcess -ErrorAction SilentlyContinue
+    Write-Host "Cổng $Port đang bị chiếm bởi tiến trình $($busy.OwningProcess) ($($old.ProcessName), chạy từ $($old.StartTime))." -ForegroundColor Red
+    Write-Host "Đó thường là backend cũ. Tắt nó (Ctrl + C ở cửa sổ cũ, hoặc: Stop-Process -Id $($busy.OwningProcess)) rồi chạy lại script." -ForegroundColor Red
+    exit 1
+}
+
 $classes = Join-Path $be 'target\classes'
 $cpFile = Join-Path $be 'target\cp.txt'
 if (-not (Test-Path (Join-Path $classes 'com\memestudy\backend\TomcatServer.class')) -or -not (Test-Path $cpFile)) {

@@ -1,9 +1,13 @@
-# Chỉ gửi cho Docker những gì Dockerfile cần (backend/pom.xml, backend/src, database/*.sql)
+# Chỉ gửi cho Docker những gì Dockerfile cần (frontend/ để build web, backend/pom.xml, backend/src, database/*.sql)
 .git
 .claude
 docs
-frontend
+scripts
 **/node_modules
+frontend/dist
+frontend/.expo
+frontend/.claude
+frontend/web-build
 
 backend/target
 backend/.idea

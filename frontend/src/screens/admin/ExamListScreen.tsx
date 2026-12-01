@@ -17,6 +17,7 @@ import {
   teacherStyles,
 } from '../../components/teacher/ui';
 import type { TeacherStackParamList, TeacherTabParamList } from '../../navigation/types';
+import { useAuth } from '../../hooks/useAuth';
 import { queryErrorMessage, useGetExamsQuery } from '../../store/api';
 import type { ExamSummary } from '../../types';
 
@@ -25,9 +26,14 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<TeacherStackParamList>
 >;
 
-type Filter = 'TEACHER' | 'ROUND';
+type Filter = 'MINE' | 'TEACHER' | 'ROUND';
 
-const STATUS_TEXT = { HIDDEN: 'Đang ẩn', SCHEDULED: 'Chờ mở', OPEN: 'Đang mở', CLOSED: 'Đã đóng' } as const;
+const STATUS_TEXT = {
+  HIDDEN: 'Đang ẩn',
+  SCHEDULED: 'Chờ mở',
+  OPEN: 'Đang mở',
+  CLOSED: 'Đã đóng',
+} as const;
 
 function examSubtitle(e: ExamSummary): string {
   const parts: string[] = [];
@@ -35,6 +41,7 @@ function examSubtitle(e: ExamSummary): string {
   if (e.source === 'TEACHER' && e.status) parts.push(STATUS_TEXT[e.status]);
   parts.push(e.roundTitle, `${e.questionCount} câu`, `${e.durationMinutes} phút`);
   if (e.deadline) parts.push(`hạn ${e.deadline}`);
+  if (e.source === 'TEACHER' && e.ownerName && !e.canManage) parts.push(`của ${e.ownerName}`);
   const n = e.submissionCount ?? 0;
   parts.push(n > 0 ? `${n} bài nộp` : 'chưa có bài nộp');
   return parts.join(' · ');
@@ -45,19 +52,27 @@ export default function ExamListScreen({ navigation }: Props) {
   const { data, error, isLoading, isFetching, refetch } = useGetExamsQuery(undefined, {
     refetchOnMountOrArgChange: true,
   });
-  const [filter, setFilter] = useState<Filter>('TEACHER');
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  // Giáo viên mặc định xem đề của mình; quản trị viên xem mọi đề giáo viên
+  const [filter, setFilter] = useState<Filter>(isAdmin ? 'TEACHER' : 'MINE');
   const [query, setQuery] = useState('');
 
   const exams = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (data ?? [])
-      .filter((e) => e.source === filter)
+      .filter((e) =>
+        filter === 'MINE' ? e.source === 'TEACHER' && e.ownerId === user?.id : e.source === filter,
+      )
       .filter(
         (e) => !q || e.title.toLowerCase().includes(q) || e.roundTitle.toLowerCase().includes(q),
       );
-  }, [data, filter, query]);
+  }, [data, filter, query, user?.id]);
 
   const teacherCount = (data ?? []).filter((e) => e.source === 'TEACHER').length;
+  const mineCount = (data ?? []).filter(
+    (e) => e.source === 'TEACHER' && e.ownerId === user?.id,
+  ).length;
   const roundCount = (data ?? []).filter((e) => e.source === 'ROUND').length;
 
   return (
@@ -69,7 +84,11 @@ export default function ExamListScreen({ navigation }: Props) {
           value={filter}
           onChange={setFilter}
           options={[
-            { value: 'TEACHER', label: `Đề giáo viên giao (${teacherCount})` },
+            ...(isAdmin ? [] : [{ value: 'MINE' as Filter, label: `Đề của tôi (${mineCount})` }]),
+            {
+              value: 'TEACHER',
+              label: `${isAdmin ? 'Đề giáo viên giao' : 'Tất cả đề giáo viên'} (${teacherCount})`,
+            },
             { value: 'ROUND', label: `Bài của vòng thi (${roundCount})` },
           ]}
         />
@@ -95,7 +114,7 @@ export default function ExamListScreen({ navigation }: Props) {
             title="Không có đề nào khớp"
             message={`Không tìm thấy “${query}”.`}
           />
-        ) : filter === 'TEACHER' ? (
+        ) : filter !== 'ROUND' ? (
           <EmptyState
             icon="document-text-outline"
             title="Chưa có đề nào"

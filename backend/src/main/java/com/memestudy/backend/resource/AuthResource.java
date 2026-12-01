@@ -29,6 +29,9 @@ import org.mindrot.jbcrypt.BCrypt;
 @Consumes(MediaType.APPLICATION_JSON)
 public class AuthResource {
 
+    /** Đếm đăng nhập sai liên tiếp theo tên đăng nhập (để ghi nhật ký khi bị dò mật khẩu). */
+    private static final java.util.Map<String, Integer> FAILED_LOGINS = new java.util.concurrent.ConcurrentHashMap<>();
+
     public static class LoginPayload {
         private String username;
         private String password;
@@ -104,12 +107,24 @@ public class AuthResource {
 
         InMemoryStore.AccountRecord account = InMemoryStore.findByUsername(body.getUsername());
         if (account == null || !BCrypt.checkpw(body.getPassword(), account.getPasswordHash())) {
+            String key = body.getUsername().trim().toLowerCase();
+            int fails = FAILED_LOGINS.merge(key, 1, Integer::sum);
+            if (fails == 5 || (fails > 5 && fails % 10 == 0)) {
+                com.memestudy.backend.store.AuditLog.record(null, "auth.failed-logins", "user", null,
+                        "@" + key + " đăng nhập sai " + fails + " lần liên tiếp");
+            }
             return Response.status(Response.Status.UNAUTHORIZED)
                     .entity(ApiResponse.error("Sai tên đăng nhập hoặc mật khẩu."))
                     .build();
         }
 
+        FAILED_LOGINS.remove(body.getUsername().trim().toLowerCase());
         UserDto user = account.getUser();
+        if (com.memestudy.backend.security.AccountGuard.LOCKED.equalsIgnoreCase(user.getStatus())) {
+            return Response.status(Response.Status.FORBIDDEN)
+                    .entity(ApiResponse.error("Tài khoản đã bị khoá. Liên hệ quản trị viên."))
+                    .build();
+        }
         String token = JwtUtil.generateToken(user);
 
         Map<String, Object> authData = new HashMap<>();
@@ -139,11 +154,20 @@ public class AuthResource {
                     .build();
         }
 
+        // Đăng ký công khai: học sinh dùng ngay; giáo viên chờ quản trị viên duyệt; KHÔNG ai tự tạo được ADMIN
+        String role = body.getRole() == null ? "USER" : body.getRole().trim().toUpperCase();
+        if ("ADMIN".equals(role)) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(ApiResponse.error("Không thể tự đăng ký tài khoản quản trị."))
+                    .build();
+        }
+        boolean teacher = "TEACHER".equals(role);
         UserDto user = InMemoryStore.registerUser(
                 body.getUsername(),
                 body.getPassword(),
                 body.getFullName(),
-                body.getRole()
+                teacher ? "TEACHER" : "USER",
+                teacher ? com.memestudy.backend.security.AccountGuard.PENDING : com.memestudy.backend.security.AccountGuard.ACTIVE
         );
         String token = JwtUtil.generateToken(user);
 
@@ -163,6 +187,12 @@ public class AuthResource {
                     .entity(ApiResponse.error("Phiên đăng nhập đã hết hạn."))
                     .build();
         }
+        if (com.memestudy.backend.security.AccountGuard.LOCKED.equalsIgnoreCase(user.getStatus())) {
+            return Response.status(Response.Status.FORBIDDEN)
+                    .entity(ApiResponse.error("Tài khoản đã bị khoá. Liên hệ quản trị viên."))
+                    .build();
+        }
+        com.memestudy.backend.security.AccountGuard.invalidate(user.getId()); // "Kiểm tra lại" thấy ngay khi vừa được duyệt
         return Response.ok(ApiResponse.ok(user)).build();
     }
 

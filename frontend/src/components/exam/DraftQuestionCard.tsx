@@ -15,9 +15,9 @@ import Card from '../Card';
 const LETTERS = ['A', 'B', 'C', 'D'];
 const MIN_CHOICES = 2;
 const MAX_CHOICES = 4;
-/** Khớp giới hạn ở backend (MediaStore): ảnh 3 MB, audio 10 MB. */
+/** Khớp giới hạn ở backend (MediaStore): ảnh 3 MB, audio 5 MB. */
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
-const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 const AUDIO_TYPES = ['audio/*'];
 
 type Props = {

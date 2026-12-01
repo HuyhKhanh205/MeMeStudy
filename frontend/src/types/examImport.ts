@@ -94,4 +94,8 @@ export interface ExamSummary {
   /** Cài đặt + trạng thái lúc này (HIDDEN / SCHEDULED / OPEN / CLOSED). */
   settings?: import('./teacher').ExamSettings;
   status?: import('./teacher').ExamStatus;
+  /** Người tạo (đề giáo viên) và quyền sửa của người đang xem: giáo viên chỉ sửa đề mình tạo */
+  ownerId?: number | null;
+  ownerName?: string | null;
+  canManage?: boolean;
 }

@@ -5,6 +5,7 @@ import com.memestudy.backend.db.DatabaseManager;
 import com.memestudy.backend.model.ApiResponse;
 import com.memestudy.backend.model.UserDto;
 import com.memestudy.backend.security.JwtUtil;
+import com.memestudy.backend.store.AuditLog;
 import com.memestudy.backend.store.ClassStore;
 import com.memestudy.backend.store.InMemoryStore;
 import jakarta.ws.rs.Consumes;
@@ -129,6 +130,7 @@ public class ClassResource {
         String name = cleanName(body);
         if (name == null) return error(Response.Status.BAD_REQUEST, "Tên lớp từ 1 đến 80 ký tự.");
         try {
+            AuditLog.record(ExamResource.currentUser(authHeader), "class.create", "class", null, name);
             return Response.status(Response.Status.CREATED)
                     .entity(ApiResponse.ok(ClassStore.create(user(authHeader).getId(), name))).build();
         } catch (Exception e) {
@@ -171,6 +173,7 @@ public class ClassResource {
             Response g = guard(authHeader, id);
             if (g != null) return g;
             ClassStore.delete(id);
+            AuditLog.record(ExamResource.currentUser(authHeader), "class.delete", "class", id, null);
             return Response.ok(ApiResponse.ok(Map.of("deleted", id))).build();
         } catch (Exception e) {
             return serverError("xoá lớp", e);
@@ -199,6 +202,7 @@ public class ClassResource {
             if (!ClassStore.removeMember(id, userId)) {
                 return error(Response.Status.NOT_FOUND, "Học sinh không có trong lớp.");
             }
+            AuditLog.record(ExamResource.currentUser(authHeader), "class.remove-member", "class", id, "Bỏ học sinh " + userId);
             return Response.ok(ApiResponse.ok(ClassStore.detail(id))).build();
         } catch (Exception e) {
             return serverError("bỏ học sinh khỏi lớp", e);
@@ -229,6 +233,7 @@ public class ClassResource {
             }
             String className = (String) ClassStore.detail(id).get("name");
             List<Map<String, Object>> created = ClassStore.bulkCreateStudents(id, className, names);
+            AuditLog.record(ExamResource.currentUser(authHeader), "class.bulk-students", "class", id, "Tạo " + created.size() + " tài khoản học sinh");
             return Response.status(Response.Status.CREATED).entity(ApiResponse.ok(created)).build();
         } catch (Exception e) {
             return serverError("tạo tài khoản học sinh", e);

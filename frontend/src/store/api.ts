@@ -1,4 +1,5 @@
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
+import { adminService } from '../services/adminService';
 import { aiService } from '../services/aiService';
 import { attemptService } from '../services/attemptService';
 import { classService } from '../services/classService';
@@ -10,13 +11,21 @@ import { questionService } from '../services/questionService';
 import { roundService } from '../services/roundService';
 import { teacherService } from '../services/teacherService';
 import type {
+  AccountStatus,
+  AdminSeason,
+  AdminStats,
+  AdminUserDetail,
+  AdminUserPage,
+  AdminUserQuery,
   AiExplainRequest,
   AiExplainResult,
   Attempt,
   AttemptResult,
+  AuditEntry,
   ClassDetail,
   ClassSummary,
   CreateExamRequest,
+  CreateSeasonRequest,
   CreatedExam,
   CreatedStudent,
   DraftQuestion,
@@ -32,14 +41,17 @@ import type {
   MistakeReviewResult,
   MyClass,
   PracticeAnswerResult,
+  PracticeCatalog,
   PracticeSession,
   PracticeSummary,
   PracticeTopic,
   ProgressSummary,
   Question,
+  Role,
   Round,
   SubmitRequest,
   TeacherOverview,
+  UpdateRoundRequest,
   UploadedMedia,
 } from '../types';
 
@@ -70,7 +82,7 @@ async function run<T>(fn: () => Promise<T>): Promise<{ data: T } | { error: ApiE
 export const api = createApi({
   reducerPath: 'api',
   baseQuery: fakeBaseQuery<ApiErrorShape>(),
-  tagTypes: ['Round', 'Result', 'Question', 'Exam', 'Class', 'Progress'],
+  tagTypes: ['Round', 'Result', 'Question', 'Exam', 'Class', 'Progress', 'Admin'],
   // Quay lại màn hình sau 30s thì tự tải lại dữ liệu.
   refetchOnMountOrArgChange: 30,
   endpoints: (build) => ({
@@ -314,8 +326,15 @@ export const api = createApi({
     }),
 
     // ---------------- Ôn tập nhanh / luyện theo chủ đề
-    startPractice: build.mutation<PracticeSession, { topic: PracticeTopic; count?: number }>({
-      queryFn: ({ topic, count }) => run(() => practiceService.start(topic, count)),
+    getPracticeCatalog: build.query<PracticeCatalog, void>({
+      queryFn: () => run(practiceService.catalog),
+    }),
+
+    startPractice: build.mutation<
+      PracticeSession,
+      { topic: PracticeTopic; count?: number; sub?: string }
+    >({
+      queryFn: ({ topic, count, sub }) => run(() => practiceService.start(topic, count, sub)),
     }),
 
     answerPractice: build.mutation<
@@ -333,6 +352,96 @@ export const api = createApi({
         { type: 'Progress', id: 'BOARD' },
         { type: 'Progress', id: 'MISTAKES' },
       ],
+    }),
+
+    // ---------------- Quản trị viên
+    getAdminStats: build.query<AdminStats, void>({
+      queryFn: () => run(adminService.stats),
+      providesTags: [{ type: 'Admin', id: 'STATS' }],
+    }),
+
+    getAdminUsers: build.query<AdminUserPage, AdminUserQuery>({
+      queryFn: (q) => run(() => adminService.users(q)),
+      providesTags: [{ type: 'Admin', id: 'USERS' }],
+    }),
+
+    getAdminUser: build.query<AdminUserDetail, number>({
+      queryFn: (id) => run(() => adminService.user(id)),
+      providesTags: (_r, _e, id) => [{ type: 'Admin', id: `USER-${id}` }],
+    }),
+
+    createAdminUser: build.mutation<
+      { user: AdminUserDetail; password: string },
+      { fullName: string; username: string; role: Role }
+    >({
+      queryFn: (body) => run(() => adminService.createUser(body)),
+      invalidatesTags: [
+        { type: 'Admin', id: 'USERS' },
+        { type: 'Admin', id: 'STATS' },
+        { type: 'Admin', id: 'AUDIT' },
+      ],
+    }),
+
+    setUserStatus: build.mutation<AdminUserDetail, { id: number; status: AccountStatus }>({
+      queryFn: ({ id, status }) => run(() => adminService.setStatus(id, status)),
+      invalidatesTags: (_r, _e, { id }) => [
+        { type: 'Admin', id: 'USERS' },
+        { type: 'Admin', id: `USER-${id}` },
+        { type: 'Admin', id: 'STATS' },
+        { type: 'Admin', id: 'AUDIT' },
+      ],
+    }),
+
+    setUserRole: build.mutation<AdminUserDetail, { id: number; role: Role }>({
+      queryFn: ({ id, role }) => run(() => adminService.setRole(id, role)),
+      invalidatesTags: (_r, _e, { id }) => [
+        { type: 'Admin', id: 'USERS' },
+        { type: 'Admin', id: `USER-${id}` },
+        { type: 'Admin', id: 'STATS' },
+        { type: 'Admin', id: 'AUDIT' },
+      ],
+    }),
+
+    resetUserPassword: build.mutation<{ password: string }, number>({
+      queryFn: (id) => run(() => adminService.resetPassword(id)),
+      invalidatesTags: [{ type: 'Admin', id: 'AUDIT' }],
+    }),
+
+    getAdminSeasons: build.query<AdminSeason[], void>({
+      queryFn: () => run(adminService.seasons),
+      providesTags: [{ type: 'Admin', id: 'SEASONS' }],
+    }),
+
+    createSeason: build.mutation<AdminSeason[], CreateSeasonRequest>({
+      queryFn: (body) => run(() => adminService.createSeason(body)),
+      invalidatesTags: [
+        { type: 'Admin', id: 'SEASONS' },
+        { type: 'Admin', id: 'AUDIT' },
+      ],
+    }),
+
+    activateSeason: build.mutation<AdminSeason[], string>({
+      queryFn: (id) => run(() => adminService.activateSeason(id)),
+      invalidatesTags: [
+        { type: 'Admin', id: 'SEASONS' },
+        { type: 'Admin', id: 'AUDIT' },
+        { type: 'Round', id: 'LIST' },
+        { type: 'Exam', id: 'LIST' },
+      ],
+    }),
+
+    updateRound: build.mutation<AdminSeason[], { id: number; body: UpdateRoundRequest }>({
+      queryFn: ({ id, body }) => run(() => adminService.updateRound(id, body)),
+      invalidatesTags: [
+        { type: 'Admin', id: 'SEASONS' },
+        { type: 'Admin', id: 'AUDIT' },
+        { type: 'Round', id: 'LIST' },
+      ],
+    }),
+
+    getAuditLog: build.query<AuditEntry[], { action?: string; before?: number; limit?: number }>({
+      queryFn: (params) => run(() => adminService.audit(params)),
+      providesTags: [{ type: 'Admin', id: 'AUDIT' }],
     }),
 
     leaveClass: build.mutation<MyClass[], number>({
@@ -375,11 +484,24 @@ export const {
   useGetMyClassesQuery,
   useJoinClassMutation,
   useLeaveClassMutation,
+  useGetAdminStatsQuery,
+  useGetAdminUsersQuery,
+  useGetAdminUserQuery,
+  useCreateAdminUserMutation,
+  useSetUserStatusMutation,
+  useSetUserRoleMutation,
+  useResetUserPasswordMutation,
+  useGetAdminSeasonsQuery,
+  useCreateSeasonMutation,
+  useActivateSeasonMutation,
+  useUpdateRoundMutation,
+  useGetAuditLogQuery,
   useGetProgressQuery,
   useGetLeaderboardQuery,
   useGetMistakesQuery,
   useReviewMistakeMutation,
   useStartPracticeMutation,
+  useGetPracticeCatalogQuery,
   useAnswerPracticeMutation,
   useFinishPracticeMutation,
 } = api;
