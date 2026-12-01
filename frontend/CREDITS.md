@@ -13,7 +13,7 @@ Bố cục, màu sắc và cách sắp xếp màn hình theo file thiết kế F
 
 | File (`assets/emoji/`) | Emoji gốc | Dùng ở |
 | --- | --- | --- |
-| `assets/emoji/owl.png` | 🦉 Owl | Login, Home, avatar tròn màn Hồ sơ cá nhân (`ProfileScreen`), trạng thái trống, mascot màn Kết quả |
+| `assets/emoji/owl.png` | 🦉 Owl | Biểu tượng app (`assets/icon.png`, `android-icon-*.png`, `favicon.png`, `public/apple-touch-icon.png`, `public/icon-*.png` — cú trên nền chàm), Login, Home, avatar tròn màn Hồ sơ cá nhân (`ProfileScreen`), trạng thái trống, mascot màn Kết quả |
 | `assets/emoji/graduation_cap.png` | 🎓 Graduation cap | Icon tab "Cá nhân" (`UserTabs`), mũ tốt nghiệp của avatar Hồ sơ cá nhân (`ProfileScreen`) và mascot màn Kết quả |
 | `assets/emoji/octopus.png` | 🐙 Octopus | Mascot màn Làm bài (`ExamScreen`) |
 | `assets/emoji/tropical_fish.png` | 🐠 Tropical fish | Trang trí nền biển (màn Làm bài) |

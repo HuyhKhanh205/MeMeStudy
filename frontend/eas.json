@@ -11,7 +11,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://doi-thanh-url-backend.invalid/api",
+        "EXPO_PUBLIC_API_URL": "https://memestudy.onrender.com/api",
         "EXPO_PUBLIC_USE_MOCK": "false"
       }
     },
