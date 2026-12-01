@@ -49,7 +49,8 @@ if ($null -eq $dstPass) {
 }
 
 $tlsArgs = @()
-if (-not $NoTls) { $tlsArgs = @('--ssl', '--ssl-verify-server-cert') }
+# TLS 1.2: mysql.exe của MariaDB trên Windows (Schannel) lỗi SEC_E_DECRYPT_FAILURE khi bắt tay TLS 1.3 với TiDB Cloud
+if (-not $NoTls) { $tlsArgs = @('--ssl', '--ssl-verify-server-cert', '--tls-version=TLSv1.2') }
 
 # Mật khẩu đưa cho mysql / mariadb-dump qua file tuỳ chọn tạm (không lộ trên dòng lệnh; mysql còn TẮT kiểm tra
 # chứng chỉ TLS nếu mật khẩu chỉ nằm ở biến môi trường MYSQL_PWD). File bị xoá ngay sau mỗi lần gọi.

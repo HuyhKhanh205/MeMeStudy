@@ -148,8 +148,43 @@ public class DatabaseManager {
             System.out.println("[MariaDB] Kết nối thành công tới: " + dbUrl);
         } catch (Exception e) {
             mariaDbAvailable = false;
-            System.err.println("[MariaDB] Chưa kết nối được MariaDB (" + e.getMessage()
-                    + "). Đảm bảo dịch vụ MariaDB đang chạy ở cổng 3306 và kiểm tra db.properties.");
+            System.err.println("[MariaDB] Chưa kết nối được database (" + e.getMessage() + ") — " + describeTarget()
+                    + (AppConfig.isProduction()
+                            ? ". Kiểm tra DB_URL / DB_USER / DB_PASSWORD."
+                            : ". Đảm bảo MariaDB đang chạy ở cổng 3306 và kiểm tra db.local.properties."));
+            logRealCauseBehindPool();
+        }
+    }
+
+    /** "máy chủ host:port, database x, tài khoản y" — để soát lỗi gõ nhầm (không in mật khẩu). */
+    private static String describeTarget() {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^jdbc:[a-z]+://([^/?]+)/?([^?]*)").matcher(dbUrl == null ? "" : dbUrl.trim());
+        boolean ok = m.find();
+        String hostPort = ok ? m.group(1) : "? (DB_URL phải bắt đầu bằng jdbc:mariadb://)";
+        String db = ok && !m.group(2).isEmpty() ? m.group(2) : "(không ghi)";
+        return "máy chủ " + hostPort + ", database " + db + ", tài khoản " + dbUser
+                + (dbPassword == null || dbPassword.isEmpty() ? " (mật khẩu trống)" : "");
+    }
+
+    /**
+     * Có pool (pool=true trong DB_URL) thì driver chỉ báo "No connection available within the specified time",
+     * che mất lỗi thật (sai mật khẩu, tường lửa, chưa có database, lỗi TLS...). Thử nối trực tiếp một lần để in lỗi thật.
+     */
+    private static void logRealCauseBehindPool() {
+        if (dbUrl == null || !dbUrl.toLowerCase(java.util.Locale.ROOT).contains("pool=true")) return;
+        String direct = dbUrl.replaceAll("(?i)pool=true", "pool=false");
+        direct += (direct.contains("?") ? "&" : "?") + "connectTimeout=15000";
+        try (Connection c = DriverManager.getConnection(direct, dbUser, dbPassword)) {
+            System.err.println("[MariaDB] Nối trực tiếp (không pool) THÀNH CÔNG → lỗi nằm ở cấu hình pool trong DB_URL.");
+        } catch (Exception e) {
+            StringBuilder sb = new StringBuilder("[MariaDB] Lỗi thật khi nối trực tiếp: ");
+            Throwable t = e;
+            for (int i = 0; t != null && i < 4; i++, t = t.getCause()) {
+                if (i > 0) sb.append(" ← ");
+                sb.append(t.getClass().getSimpleName()).append(": ").append(t.getMessage());
+            }
+            System.err.println(sb);
         }
     }
 
@@ -290,10 +325,18 @@ public class DatabaseManager {
                 while (rs.next()) {
                     int id = rs.getInt("id");
                     String hash = rs.getString("password_hash");
-                    boolean valid = false;
-                    try {
-                        valid = hash != null && BCrypt.checkpw("123456", hash);
-                    } catch (Exception ignored) {
+                    // Production (server public): KHÔNG ghi đè mật khẩu đã đổi — chỉ sửa khi chuỗi băm hỏng
+                    // (không phải BCrypt, vd dữ liệu mẫu cũ). Chạy ở máy: luôn đưa về "123456" cho tiện demo.
+                    boolean wellFormed = hash != null && hash.matches("^\\$2[aby]\\$\\d{2}\\$[./A-Za-z0-9]{53}$");
+                    boolean valid;
+                    if (AppConfig.isProduction()) {
+                        valid = wellFormed;
+                    } else {
+                        valid = false;
+                        try {
+                            valid = wellFormed && BCrypt.checkpw("123456", hash);
+                        } catch (Exception ignored) {
+                        }
                     }
                     if (!valid) {
                         String newHash = BCrypt.hashpw("123456", BCrypt.gensalt());

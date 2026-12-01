@@ -4,7 +4,8 @@ Server: **https://memestudy.onrender.com** (gói miễn phí: ngủ sau 15 phút
 
 ## Android — cài file APK
 
-1. Trên điện thoại Android, mở link tải APK (trang build trên expo.dev, có mã QR — quét bằng camera).
+1. Trên điện thoại Android, mở trang build: **https://expo.dev/accounts/huynhminhkhanh/projects/memestudy/builds/a5e34b1f-515b-42ec-9a74-1d73a0bd078e** → bấm **Install** (hoặc quét mã QR trên trang đó bằng camera). Tải thẳng file: https://expo.dev/artifacts/eas/c1yvDTa6keiTyx3fMTvwNBQc2In4ahUGORR9Tm4qdwc.apk
+   - Bản 1.0.0 (versionCode 2), build ngày 01/12/2026, gọi server `https://memestudy.onrender.com/api`.
 2. Tải file `.apk` → mở file. Lần đầu Android hỏi **"Cho phép cài ứng dụng từ nguồn này"** → bật cho trình duyệt / ứng dụng Tệp → **Cài đặt**.
 3. Google Play Protect có thể cảnh báo "ứng dụng không xác định" (vì app không qua Play Store) → **Vẫn cài đặt** / **Cài đặt mà không quét**.
 4. Mở **MeMeStudy** (biểu tượng chú cú nền tím) → đăng nhập.
