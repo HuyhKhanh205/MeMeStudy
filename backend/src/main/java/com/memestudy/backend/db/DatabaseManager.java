@@ -283,6 +283,12 @@ public class DatabaseManager {
             System.err.println("[MariaDB] Không tạo được bảng practice_sessions: " + e.getMessage());
         }
         // Quản trị: nhật ký thao tác + đếm lượt dùng AI
+        // Lượt thi đang làm (tiếp tục sau khi thoát giữa chừng / máy chủ khởi động lại)
+        try (Statement st = conn.createStatement()) {
+            st.executeUpdate(com.memestudy.backend.store.ActiveAttemptStore.DDL);
+        } catch (Exception e) {
+            System.err.println("[MariaDB] Bảng active_attempts: " + e.getMessage());
+        }
         for (String sql : new String[] { com.memestudy.backend.store.AuditLog.DDL, com.memestudy.backend.store.AiUsage.DDL }) {
             try (Statement st = conn.createStatement()) {
                 st.executeUpdate(sql);

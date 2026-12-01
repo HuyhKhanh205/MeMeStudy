@@ -46,6 +46,19 @@ export default function AssignmentCard({ assignments, onStartAssignment, onViewR
       </View>
 
       <View style={styles.list}>
+        {assignments.length === 0 ? (
+          <View style={styles.card}>
+            <View style={styles.docIconBox}>
+              <Ionicons name="people" size={22} color="#64748b" />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.title}>Chưa có đề thầy cô giao</Text>
+              <Text style={styles.meta}>
+                Đề thầy cô giao chỉ hiện khi em đã vào lớp: nhập mã lớp thầy cô gửi ở mục Cá nhân → Lớp của em.
+              </Text>
+            </View>
+          </View>
+        ) : null}
         {assignments.map((item) => {
           const { canStart, reason } = availability(item);
           const max = item.maxAttempts ?? 1;

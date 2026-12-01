@@ -70,6 +70,10 @@ public class RoundResource {
         // Kiểm tra theo tiến độ RIÊNG của học sinh (giống app), không theo cột status chung của bảng rounds.
         // Trước đây dùng trạng thái chung nên có bài app cho làm nhưng tới lúc nộp lại bị báo "chưa mở".
         String attemptMode = "practice".equalsIgnoreCase(mode) ? "practice" : "exam";
+        // Lượt bỏ dở đã quá giờ → tự nộp trước (được tính là một lần làm), rồi mới xét có được làm tiếp không
+        com.memestudy.backend.store.AttemptGrading.finalizeExpired(user.getId());
+        // Luôn xét điều kiện, kể cả khi vào lại lượt làm dở: giáo viên đã đóng đề / tắt ôn tập / khoá vòng thì không vào
+        // lại được nữa — lượt dở vẫn tự nộp với bản nháp khi hết giờ (bài đã làm không mất)
         String denied = InMemoryStore.checkCanStartExam(user.getId(), round, examId, attemptMode);
         if (denied != null) {
             return Response.status(Response.Status.BAD_REQUEST)
@@ -77,8 +81,7 @@ public class RoundResource {
                     .build();
         }
 
-        AttemptDto attempt = InMemoryStore.createAttempt(user.getId(), round, examId);
-        attempt.setMode(attemptMode);
+        AttemptDto attempt = InMemoryStore.createAttempt(user.getId(), round, examId, attemptMode);
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("id", attempt.getId());
@@ -92,6 +95,19 @@ public class RoundResource {
         payload.put("startedAt", attempt.getStartedAt());
         payload.put("expiresAt", attempt.getExpiresAt());
         payload.put("questions", attempt.getQuestions());
+        // Tiếp tục lượt làm dở: gửi kèm đáp án đã lưu nháp + số lần đã rời bài
+        payload.put("resumed", attempt.isResumed());
+        if (attempt.isResumed()) {
+            try {
+                com.memestudy.backend.store.ActiveAttemptStore.Draft d =
+                        com.memestudy.backend.store.ActiveAttemptStore.draft(attempt.getId());
+                payload.put("draft", d.answers());
+                payload.put("leaveCount", d.leaveCount());
+            } catch (Exception e) {
+                payload.put("draft", java.util.List.of());
+                payload.put("leaveCount", 0);
+            }
+        }
 
         return Response.status(Response.Status.CREATED).entity(ApiResponse.ok(payload)).build();
     }

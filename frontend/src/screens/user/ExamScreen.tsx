@@ -61,6 +61,24 @@ function shuffled<T>(items: T[]): T[] {
   return a;
 }
 
+/** Đáp án hiện tại theo dạng gửi máy chủ (câu chưa làm bỏ qua). */
+function draftAnswers(
+  questions: MockQuestionItem[],
+  answers: Record<number, number>,
+  textAnswers: Record<number, string>,
+) {
+  const out: { questionId: number; choiceId: number | null; answerText?: string | null }[] = [];
+  for (const q of questions) {
+    if (q.answerType === 'SHORT') {
+      const t = (textAnswers[q.id] ?? '').trim();
+      if (t) out.push({ questionId: q.id, choiceId: null, answerText: t });
+    } else if (answers[q.id] != null) {
+      out.push({ questionId: q.id, choiceId: answers[q.id] });
+    }
+  }
+  return out;
+}
+
 export default function ExamScreen({ navigation, route }: Props) {
   const { roundId, roundTitle } = route.params;
   const insets = useSafeAreaInsets();
@@ -107,6 +125,7 @@ export default function ExamScreen({ navigation, route }: Props) {
   const answeredCount = questions.filter(isAnswered).length;
   const [submitting, setSubmitting] = useState(false);
   const [startedAt] = useState(() => Date.now());
+  const expiresAt = new Date(startedAt + exam.durationMinutes * 60_000).toISOString();
   const submittedRef = useRef(false);
   // Chống gian lận: số lần rời ứng dụng (chuyển app / ẩn tab) trong lúc làm bài
   const leaveCountRef = useRef(0);
@@ -115,6 +134,13 @@ export default function ExamScreen({ navigation, route }: Props) {
   const [submitted, setSubmitted] = useState(false);
   // Lượt thi đã tạo trên máy chủ: nộp lại sau lỗi mạng sẽ dùng lại, không tạo lượt mới
   const attemptIdRef = useRef<number | null>(null);
+  // Giờ hết hạn do MÁY CHỦ chốt lúc bắt đầu lượt (vào lại lượt làm dở thì giữ nguyên giờ cũ, không tính lại từ đầu)
+  const [serverDeadline, setServerDeadline] = useState<string | null>(null);
+  // Chỉ lưu nháp sau khi đã nhận lượt từ máy chủ (và khôi phục đáp án cũ nếu là lượt làm dở) —
+  // tránh ghi đè bản nháp trên máy chủ bằng bộ đáp án rỗng lúc mới mở màn
+  const draftReadyRef = useRef(false);
+  // Bản submitExam mới nhất (gán sau khi khai báo submitExam bên dưới)
+  const submitExamRef = useRef<(() => Promise<void>) | null>(null);
 
   // Audio simulation state cho câu LISTENING
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -172,7 +198,39 @@ export default function ExamScreen({ navigation, route }: Props) {
     let cancelled = false;
     mockApi.startAttempt(roundId, exam.id, mode).then(
       (attempt) => {
-        if (!cancelled && attemptIdRef.current == null) attemptIdRef.current = attempt.id;
+        if (cancelled || attemptIdRef.current != null) return;
+        attemptIdRef.current = attempt.id;
+        if (attempt.expiresAt) setServerDeadline(attempt.expiresAt);
+        if (attempt.resumed) {
+          // Vào lại lượt làm dở: khôi phục đáp án đã chọn / đã gõ + số lần đã rời bài
+          const choices: Record<number, number> = {};
+          const texts: Record<number, string> = {};
+          for (const a of attempt.draft ?? []) {
+            if (a.choiceId != null) choices[a.questionId] = a.choiceId;
+            if (a.answerText) texts[a.questionId] = a.answerText;
+          }
+          setAnswers(choices);
+          setTextAnswers(texts);
+          leaveCountRef.current = Math.max(leaveCountRef.current, attempt.leaveCount ?? 0);
+          setLeaveCount(leaveCountRef.current);
+          const left = Math.max(0, Math.round((new Date(attempt.expiresAt).getTime() - Date.now()) / 60_000));
+          const done = Object.keys(choices).length + Object.keys(texts).length;
+          const max = exam.maxLeaves ?? 0;
+          if (mode === 'exam' && max > 0 && leaveCountRef.current > max) {
+            draftReadyRef.current = true;
+            void showAlert(
+              'Bài đã được tự nộp',
+              `Bạn đã rời bài làm ${leaveCountRef.current} lần (giáo viên cho phép tối đa ${max} lần).`,
+            );
+            void submitExamRef.current?.();
+            return;
+          }
+          void showAlert(
+            'Tiếp tục bài đang làm',
+            `Bạn đã làm ${done} câu. Thời gian vẫn tính từ lúc bắt đầu — còn khoảng ${left} phút.`,
+          );
+        }
+        draftReadyRef.current = true;
       },
       (e: unknown) => {
         if (cancelled || !(e instanceof ApiError) || (e.status !== 400 && e.status !== 404)) return;
@@ -183,7 +241,20 @@ export default function ExamScreen({ navigation, route }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [exam.id, mode, navigation, roundId]);
+  }, [exam.id, exam.maxLeaves, mode, navigation, roundId]);
+
+  // Lưu nháp đáp án lên máy chủ (chờ 0,7 giây sau lần chọn / gõ cuối) — thoát ra, tắt app, mất mạng giữa chừng
+  // rồi vào lại trong giờ thì vẫn còn bài đang làm
+  useEffect(() => {
+    if (!draftReadyRef.current || submittedRef.current || attemptIdRef.current == null) return;
+    const attemptId = attemptIdRef.current;
+    const timer = setTimeout(() => {
+      void mockApi
+        .saveDraft(attemptId, draftAnswers(questions, answers, textAnswers), leaveCountRef.current)
+        .catch(() => undefined);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [answers, textAnswers, questions]);
 
   const toggleAudio = () => {
     if (audioUri) {
@@ -213,11 +284,31 @@ export default function ExamScreen({ navigation, route }: Props) {
       navigation.dispatch(data.action);
       return;
     }
-    void confirm('Thoát bài thi?', 'Bài làm sẽ không được lưu.', {
+    const deadline = serverDeadline ?? expiresAt;
+    const hhmm = new Date(deadline).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const message =
+      attemptIdRef.current == null
+        ? 'Bài làm chưa được lưu trên máy chủ (mất mạng) — thoát bây giờ sẽ mất các câu đã chọn.'
+        : `Các câu đã chọn được lưu lại. Vào lại bài trước ${hhmm} để làm tiếp — thời gian vẫn tiếp tục tính. ` +
+          'Hết giờ mà chưa quay lại, bài sẽ tự nộp với các câu đã chọn.' +
+          (mode === 'exam' && (exam.maxLeaves ?? 0) > 0 ? ' Thoát ra được tính là một lần rời bài.' : '');
+    void confirm('Thoát bài thi?', message, {
       confirmText: 'Thoát',
       destructive: true,
-    }).then((ok) => {
-      if (ok) navigation.dispatch(data.action);
+    }).then(async (ok) => {
+      if (!ok) return;
+      const attemptId = attemptIdRef.current;
+      if (attemptId != null && draftReadyRef.current) {
+        if (mode === 'exam') {
+          leaveCountRef.current += 1;
+          setLeaveCount(leaveCountRef.current);
+        }
+        // Lưu ngay (không chờ hẹn giờ); lỗi mạng thì vẫn cho thoát — bản lưu gần nhất trên máy chủ còn nguyên
+        await mockApi
+          .saveDraft(attemptId, draftAnswers(questions, answers, textAnswers), leaveCountRef.current)
+          .catch(() => undefined);
+      }
+      navigation.dispatch(data.action);
     });
   });
 
@@ -290,8 +381,7 @@ export default function ExamScreen({ navigation, route }: Props) {
     }
   }, [answers, textAnswers, exam, mode, navigation, questions, roundId, startedAt]);
 
-  // Listener AppState cần bản submitExam mới nhất mà không đăng ký lại
-  const submitExamRef = useRef<(() => Promise<void>) | null>(null);
+  // Listener AppState / lượt làm dở cần bản submitExam mới nhất mà không đăng ký lại
   useEffect(() => {
     submitExamRef.current = submitExam;
   }, [submitExam]);
@@ -330,8 +420,7 @@ export default function ExamScreen({ navigation, route }: Props) {
   }, [exam.maxLeaves, mode]);
 
   // Hạn giờ đếm ngược (đặt sau handleAutoSubmit để không dùng biến trước khi khai báo)
-  const expiresAt = new Date(startedAt + exam.durationMinutes * 60_000).toISOString();
-  const { label: timeLeft, secondsLeft } = useCountdown(expiresAt, () => {
+  const { label: timeLeft, secondsLeft } = useCountdown(serverDeadline ?? expiresAt, () => {
     void handleAutoSubmit();
   });
 

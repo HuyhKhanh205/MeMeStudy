@@ -592,26 +592,6 @@ public class InMemoryStore {
         return null;
     }
 
-    /** Đề có nằm trong danh sách giáo viên giao (bảng teacher_assignments) hoặc là đề giáo viên tải lên không. */
-    private static boolean isTeacherAssignedExam(Integer examId) {
-        if (examId == null || !DatabaseManager.isMariaDbAvailable()) {
-            return false;
-        }
-        try (Connection conn = DatabaseManager.getConnection();
-             PreparedStatement ps = conn.prepareStatement(
-                     "SELECT 1 FROM teacher_assignments WHERE exam_id = ? UNION SELECT 1 FROM exams WHERE id = ? AND exam_order = 0 LIMIT 1")) {
-            ps.setInt(1, examId);
-            ps.setInt(2, examId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        } catch (Exception e) {
-            System.err.println("[MariaDB] isTeacherAssignedExam error: " + e.getMessage());
-            DatabaseManager.failIfProduction(e);
-            return false;
-        }
-    }
-
     /**
      * Học sinh có được làm bài {@code examId} của vòng này không — cùng quy tắc với app:
      * <ul>
@@ -642,14 +622,16 @@ public class InMemoryStore {
         long official = examId == null ? 0 : getResultsForUser(userId).stream()
                 .filter(a -> examId.equals(a.getExamId()) && !"practice".equalsIgnoreCase(a.getMode()))
                 .count();
-        boolean assigned = isTeacherAssignedExam(examId);
+        // Chỉ ĐỀ GIÁO VIÊN TẠO (exam_order = 0) mới làm ngay, không theo tiến độ vòng. Bài của vòng thi — kể cả khi
+        // nằm trong danh sách giao (dữ liệu mẫu cũ) — luôn phải hoàn thành vòng trước mới tới vòng sau.
+        boolean assigned = isUploadedExam(examId);
         // Vòng bị quản trị viên tạm khoá: không làm / ôn bài nào của vòng (đề giáo viên giao không bị ảnh hưởng)
         if (round != null && !assigned && adminLockedRounds().contains(round.getId())) {
             return "Vòng thi này đang được quản trị viên tạm khoá.";
         }
         // Đề giao cho lớp khác: chỉ được ôn lại nếu đã từng làm (vd đã rời lớp)
         if (examId != null && official == 0 && ClassStore.blockedExams(userId).contains(examId)) {
-            return "Đề này chỉ dành cho lớp được thầy cô giao.";
+            return "Đề này dành cho lớp được thầy cô giao — hãy vào lớp bằng mã thầy cô gửi (mục Cá nhân) rồi làm nhé.";
         }
 
         if (practice) {
@@ -783,7 +765,32 @@ public class InMemoryStore {
     }
 
     public static AttemptDto createAttempt(int userId, RoundDto round, Integer targetExamId) {
+        return createAttempt(userId, round, targetExamId, "exam");
+    }
+
+    /**
+     * Bắt đầu (hoặc TIẾP TỤC) một lượt thi. Nếu học sinh còn lượt đang làm của đề này, cùng chế độ, chưa quá giờ
+     * (vd. bấm thoát giữa chừng rồi vào lại) → trả lại đúng lượt đó: cùng id, cùng giờ hết hạn; app lấy bản nháp
+     * đáp án qua {@link ActiveAttemptStore#draft}. Lượt mới được lưu vào database để không mất khi máy chủ khởi động lại.
+     */
+    public static AttemptDto createAttempt(int userId, RoundDto round, Integer targetExamId, String mode) {
         int examId = targetExamId != null ? targetExamId : (round.getId() == 1 ? 101 : 201);
+        String attemptMode = "practice".equalsIgnoreCase(mode) ? "practice" : "exam";
+        if (DatabaseManager.isMariaDbAvailable()) {
+            try {
+                AttemptDto open = ActiveAttemptStore.findOpen(userId, examId, attemptMode, System.currentTimeMillis());
+                if (open != null) {
+                    AttemptDto cached = ACTIVE_ATTEMPTS.putIfAbsent(open.getId(), open);
+                    AttemptDto resumed = cached != null && !"SUBMITTED".equalsIgnoreCase(cached.getStatus()) ? cached : open;
+                    if (cached != null && resumed == open) ACTIVE_ATTEMPTS.put(open.getId(), open);
+                    resumed.setResumed(true);
+                    return resumed;
+                }
+            } catch (Exception e) {
+                System.err.println("[MariaDB] findOpen error: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
+            }
+        }
         int examOrder = examId % 10;
         if (examOrder < 1 || examOrder > 3) examOrder = 1;
         String examTitle = "Bài " + examOrder;
@@ -805,7 +812,6 @@ public class InMemoryStore {
             }
         }
 
-        int attemptId = NEXT_ATTEMPT_ID.getAndIncrement();
         Instant now = Instant.now();
         // Hạn nộp theo thời gian làm bài của ĐỀ (giáo viên chỉnh được), không phải của vòng
         Instant expires = now.plusSeconds(examDuration * 60L);
@@ -815,7 +821,7 @@ public class InMemoryStore {
             safeQuestions.add(q.withoutAnswer());
         }
         AttemptDto attempt = new AttemptDto(
-                attemptId,
+                0,
                 userId,
                 round.getSeasonId() != null ? round.getSeasonId() : "2026-2027",
                 round.getId(),
@@ -828,12 +834,46 @@ public class InMemoryStore {
                 expires.toString(),
                 safeQuestions
         );
+        attempt.setMode(attemptMode);
+        int attemptId = 0;
+        if (DatabaseManager.isMariaDbAvailable()) {
+            try {
+                attemptId = ActiveAttemptStore.insert(attempt, now.toEpochMilli(), expires.toEpochMilli());
+            } catch (Exception e) {
+                System.err.println("[MariaDB] lưu lượt đang làm lỗi: " + e.getMessage());
+                DatabaseManager.failIfProduction(e);
+            }
+        }
+        if (attemptId == 0) attemptId = NEXT_ATTEMPT_ID.getAndIncrement(); // không có database: chỉ giữ trong RAM
+        attempt.setId(attemptId);
         ACTIVE_ATTEMPTS.put(attemptId, attempt);
         return attempt;
     }
 
+    /** Lượt đang làm theo id: trong bộ nhớ, hoặc đọc lại từ database (máy chủ vừa khởi động lại). */
     public static AttemptDto getActiveAttempt(int attemptId) {
-        return ACTIVE_ATTEMPTS.get(attemptId);
+        AttemptDto a = ACTIVE_ATTEMPTS.get(attemptId);
+        if (a != null || !DatabaseManager.isMariaDbAvailable()) return a;
+        try {
+            AttemptDto fromDb = ActiveAttemptStore.find(attemptId);
+            if (fromDb == null) return null;
+            AttemptDto prev = ACTIVE_ATTEMPTS.putIfAbsent(attemptId, fromDb);
+            return prev != null ? prev : fromDb;
+        } catch (Exception e) {
+            System.err.println("[MariaDB] đọc lượt đang làm lỗi: " + e.getMessage());
+            DatabaseManager.failIfProduction(e);
+            return null;
+        }
+    }
+
+    /** Lượt đã nộp: xoá khỏi bảng đang làm (bản trong bộ nhớ giữ trạng thái SUBMITTED để nộp trùng trả 409). */
+    public static void forgetActiveAttempt(int attemptId) {
+        if (!DatabaseManager.isMariaDbAvailable()) return;
+        try {
+            ActiveAttemptStore.delete(attemptId);
+        } catch (Exception e) {
+            System.err.println("[MariaDB] xoá lượt đang làm lỗi: " + e.getMessage());
+        }
     }
 
     public static List<AttemptResultDto> getResultsForUser(int userId) {
@@ -1260,6 +1300,8 @@ public class InMemoryStore {
      * seasons, rounds, exams, questions, attempts (của userId), teacherAssignments, studentInfo.
      */
     public static Map<String, Object> getUserBootstrapData(int userId) {
+        // Lượt bỏ dở đã quá giờ → tự nộp với đáp án đã lưu trước khi đọc lịch sử / tiến độ vòng
+        AttemptGrading.finalizeExpired(userId);
         Map<String, Object> payload = new LinkedHashMap<>();
         UserDto user = findUserById(userId);
         if (user == null) {
@@ -1361,9 +1403,15 @@ public class InMemoryStore {
             ex.putAll(StudentView.examInfo(st, officialCount.getOrDefault(id, 0), now));
             visibleExams.add(ex);
         }
+        Set<Integer> roundExamIds = new java.util.HashSet<>();
+        for (Map<String, Object> ex : examsList) {
+            if (((Integer) ex.get("order")) > 0) roundExamIds.add((Integer) ex.get("id"));
+        }
         List<Map<String, Object>> visibleAssignments = new ArrayList<>();
         for (Map<String, Object> ta : assignmentsList) {
             int id = (Integer) ta.get("examId");
+            // Bài của vòng thi không phải "đề giáo viên giao" (làm theo tiến độ vòng ở mục Vòng thi)
+            if (roundExamIds.contains(id)) continue;
             ExamSettingsStore.Settings st = ExamSettingsStore.of(settings, id);
             if (!st.visible()) continue; // đề ẩn: bỏ khỏi "đề giáo viên giao" (bài đã làm vẫn còn ở Lịch sử)
             if (blocked.contains(id)) continue; // đề giao cho lớp khác

@@ -17,6 +17,16 @@ public class AttemptDto {
     private List<QuestionDto> questions;
     /** "exam" (chính thức) hoặc "practice" (ôn tập) — chốt lúc bắt đầu, không tin giá trị gửi lúc nộp. */
     private String mode = "exam";
+    /** true = lượt đang làm dở được tiếp tục (không phải lượt mới). Không lưu database. */
+    private boolean resumed;
+
+    public boolean isResumed() {
+        return resumed;
+    }
+
+    public void setResumed(boolean resumed) {
+        this.resumed = resumed;
+    }
 
     public AttemptDto() {
     }
