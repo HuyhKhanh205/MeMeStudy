@@ -28,7 +28,13 @@ export interface DraftQuestion {
   imageUrl?: string | null;
   /** Đoạn nghe: "media:<id>" hoặc data URL ở chế độ mock. Có audio thì câu thành dạng NGHE. */
   audioUrl?: string | null;
+  /** 'CHOICE' (trắc nghiệm, mặc định) | 'SHORT' (tự luận ngắn: học sinh gõ, AI chấm theo nghĩa) */
+  answerType?: AnswerType;
+  /** Đáp án mẫu của câu tự luận — mỗi dòng một cách trả lời được chấp nhận */
+  answerText?: string | null;
 }
+
+export type AnswerType = 'CHOICE' | 'SHORT';
 
 /** POST /media — giáo viên tải ảnh / audio cho câu hỏi. */
 export interface MediaUploadRequest {

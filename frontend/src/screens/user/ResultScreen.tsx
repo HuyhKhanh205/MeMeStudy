@@ -431,15 +431,21 @@ export default function ResultScreen({ navigation, route }: Props) {
             const savedRev = savedAttempt?.review?.find((sr) => sr.questionId === q.id);
             const choiceId = (r as any)?.choiceId ?? savedRev?.choiceId;
             const userChoice = q.choices.find((c) => c.id === choiceId);
+            const isShortQ = q.answerType === 'SHORT';
+            const typed: string | null = (r as any)?.answerText ?? savedRev?.answerText ?? null;
+            const aiFeedback: string | null = (r as any)?.feedback ?? savedRev?.feedback ?? null;
+            const accepted = (q.answerText ?? '').split(/\r?\n/).filter((s) => s.trim());
             // Biết học sinh chọn gì → đúng/sai tính theo chính lựa chọn đó, để nhãn không bao giờ
             // mâu thuẫn với dòng "Bạn đã chọn" / "Đáp án đúng" (kể cả khi cờ `correct` lưu sai).
-            const isCorrect = userChoice
-              ? userChoice.id === q.correctChoiceId
-              : r
-                ? r.correct
-                : savedRev
-                  ? savedRev.correct
-                  : idx < result.correctCount;
+            const isCorrect = isShortQ
+              ? Boolean(r ? r.correct : savedRev?.correct)
+              : userChoice
+                ? userChoice.id === q.correctChoiceId
+                : r
+                  ? r.correct
+                  : savedRev
+                    ? savedRev.correct
+                    : idx < result.correctCount;
 
             return (
               <View
@@ -467,22 +473,47 @@ export default function ResultScreen({ navigation, route }: Props) {
 
                 <Text style={styles.reviewQuestion}>{q.content}</Text>
 
-                {userChoice && (
-                  <Text style={styles.reviewUserAnswer}>
-                    Bạn đã chọn: <Text style={styles.boldText}>{userChoice.content}</Text>
-                  </Text>
+                {isShortQ ? (
+                  <>
+                    <Text style={styles.reviewUserAnswer}>
+                      Bạn trả lời:{' '}
+                      <Text style={styles.boldText}>{typed?.trim() ? typed : '(bỏ trống)'}</Text>
+                    </Text>
+                    {aiFeedback ? (
+                      <Text style={styles.reviewUserAnswer}>🦉 Nhận xét: {aiFeedback}</Text>
+                    ) : null}
+                    {accepted.length > 0 ? (
+                      <Text style={styles.reviewAnswer}>
+                        Đáp án mẫu:{' '}
+                        <Text style={styles.correctHighlight}>{accepted.join(' / ')}</Text>
+                      </Text>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    {userChoice && (
+                      <Text style={styles.reviewUserAnswer}>
+                        Bạn đã chọn: <Text style={styles.boldText}>{userChoice.content}</Text>
+                      </Text>
+                    )}
+
+                    <Text style={styles.reviewAnswer}>
+                      Đáp án đúng:{' '}
+                      <Text style={styles.correctHighlight}>{q.options[q.correctIndex]}</Text>
+                    </Text>
+                  </>
                 )}
 
-                <Text style={styles.reviewAnswer}>
-                  Đáp án đúng:{' '}
-                  <Text style={styles.correctHighlight}>{q.options[q.correctIndex]}</Text>
-                </Text>
+                {q.explanation ? (
+                  <>
+                    <View style={styles.explainDivider} />
+                    <Text style={styles.reviewExplanation}>💡 Lời giải: {q.explanation}</Text>
+                  </>
+                ) : null}
 
-                <View style={styles.explainDivider} />
-                <Text style={styles.reviewExplanation}>💡 Lời giải: {q.explanation}</Text>
-
-                {/* AI basic: câu sai có nút hỏi Cú AI giải thích riêng cho lựa chọn của học sinh */}
-                {!isCorrect && (
+                {/* AI basic: câu sai có nút hỏi Cú AI giải thích riêng cho lựa chọn của học sinh
+                    (câu tự luận đã có nhận xét của AI ở trên) */}
+                {!isCorrect && !isShortQ && (
                   <AiExplainBox questionId={q.id} selectedChoiceId={choiceId ?? null} />
                 )}
               </View>

@@ -34,6 +34,12 @@ public class SubmitRequestDto {
             return choiceId;
         }
 
+        /** Câu tự luận ngắn */
+        private String answerText;
+
+        public String getAnswerText() { return answerText; }
+        public void setAnswerText(String answerText) { this.answerText = answerText; }
+
         public void setChoiceId(Integer choiceId) {
             this.choiceId = choiceId;
         }

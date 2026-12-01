@@ -37,7 +37,12 @@ export interface MistakeQuestion {
   type: string;
   content: string;
   choices: { id: number; content: string }[];
-  correctChoiceId: number;
+  /** null với câu tự luận */
+  correctChoiceId: number | null;
+  /** 'SHORT' = tự luận ngắn */
+  answerType?: 'CHOICE' | 'SHORT';
+  /** Đáp án mẫu của câu tự luận */
+  acceptedAnswer?: string | null;
   explanation: string | null;
   imageUrl: string | null;
   audioUrl: string | null;
@@ -68,7 +73,10 @@ export interface MistakeNotebook {
 /** POST /progress/mistakes/{id}/review */
 export interface MistakeReviewResult {
   correct: boolean;
-  correctChoiceId: number;
+  correctChoiceId: number | null;
+  acceptedAnswer?: string | null;
+  /** Nhận xét của AI (câu tự luận) */
+  feedback?: string | null;
   explanation: string | null;
   box: number;
   mastered: boolean;

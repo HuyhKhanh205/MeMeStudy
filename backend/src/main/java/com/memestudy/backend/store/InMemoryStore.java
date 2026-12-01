@@ -700,12 +700,12 @@ public class InMemoryStore {
 
                 List<QuestionDto> list = new ArrayList<>();
                 try (PreparedStatement qps = conn.prepareStatement(
-                        "SELECT id, exam_id, question_type, content, correct_index, correct_choice_id, audio_url, image_url, explanation FROM questions ORDER BY id ASC");
+                        "SELECT id, exam_id, question_type, content, correct_index, correct_choice_id, audio_url, image_url, explanation, answer_type, answer_text FROM questions ORDER BY id ASC");
                      ResultSet qrs = qps.executeQuery()) {
                     while (qrs.next()) {
                         int qId = qrs.getInt("id");
                         List<ChoiceDto> choices = choicesMap.getOrDefault(qId, new ArrayList<>());
-                        list.add(new QuestionDto(
+                        QuestionDto dto = new QuestionDto(
                                 qId,
                                 qrs.getInt("exam_id"),
                                 qrs.getString("question_type"),
@@ -716,7 +716,10 @@ public class InMemoryStore {
                                 qrs.getString("audio_url"),
                                 qrs.getString("image_url"),
                                 qrs.getString("explanation")
-                        ));
+                        );
+                        dto.setAnswerType(qrs.getString("answer_type"));
+                        dto.setAnswerText(qrs.getString("answer_text"));
+                        list.add(dto);
                     }
                 }
                 if (!list.isEmpty()) {
@@ -827,17 +830,20 @@ public class InMemoryStore {
                             int attId = rs.getInt("id");
                             List<AttemptResultDto.QuestionReviewItem> rev = new ArrayList<>();
                             try (PreparedStatement aps = conn.prepareStatement(
-                                    "SELECT question_id, choice_id, is_correct FROM attempt_answers WHERE attempt_id = ? ORDER BY id ASC")) {
+                                    "SELECT question_id, choice_id, is_correct, answer_text, feedback FROM attempt_answers WHERE attempt_id = ? ORDER BY id ASC")) {
                                 aps.setInt(1, attId);
                                 try (ResultSet ars = aps.executeQuery()) {
                                     while (ars.next()) {
                                         int cId = ars.getInt("choice_id");
                                         Integer choiceObj = ars.wasNull() ? null : cId;
-                                        rev.add(new AttemptResultDto.QuestionReviewItem(
+                                        AttemptResultDto.QuestionReviewItem ri = new AttemptResultDto.QuestionReviewItem(
                                                 ars.getInt("question_id"),
                                                 ars.getBoolean("is_correct"),
                                                 choiceObj
-                                        ));
+                                        );
+                                        ri.setAnswerText(ars.getString("answer_text"));
+                                        ri.setFeedback(ars.getString("feedback"));
+                                        rev.add(ri);
                                     }
                                 }
                             }
@@ -905,7 +911,7 @@ public class InMemoryStore {
 
                 if (result.getReview() != null) {
                     try (PreparedStatement aps = conn.prepareStatement(
-                            "INSERT INTO attempt_answers (attempt_id, question_id, choice_id, is_correct) VALUES (?, ?, ?, ?)")) {
+                            "INSERT INTO attempt_answers (attempt_id, question_id, choice_id, is_correct, answer_text, feedback) VALUES (?, ?, ?, ?, ?, ?)")) {
                         for (AttemptResultDto.QuestionReviewItem item : result.getReview()) {
                             aps.setInt(1, savedAttemptId);
                             aps.setInt(2, item.getQuestionId());
@@ -915,6 +921,8 @@ public class InMemoryStore {
                                 aps.setNull(3, java.sql.Types.INTEGER);
                             }
                             aps.setBoolean(4, item.isCorrect());
+                            aps.setString(5, item.getAnswerText());
+                            aps.setString(6, item.getFeedback());
                             aps.addBatch();
                         }
                         aps.executeBatch();
@@ -966,7 +974,7 @@ public class InMemoryStore {
     public static void insertQuestions(Connection conn, int examId,
             List<com.memestudy.backend.ai.ExamImportService.DraftQuestion> questions) throws java.sql.SQLException {
         try (PreparedStatement qps = conn.prepareStatement(
-                     "INSERT INTO questions (exam_id, question_type, content, correct_index, correct_choice_id, explanation, audio_url, image_url) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
+                     "INSERT INTO questions (exam_id, question_type, content, correct_index, correct_choice_id, explanation, audio_url, image_url, answer_type, answer_text) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
                      Statement.RETURN_GENERATED_KEYS);
              PreparedStatement cps = conn.prepareStatement(
                      "INSERT INTO question_choices (id, question_id, choice_index, content) VALUES (?, ?, ?, ?)");
@@ -984,12 +992,15 @@ public class InMemoryStore {
                 else qps.setString(5, explanation);
                 qps.setString(6, q.getAudioUrl());
                 qps.setString(7, q.getImageUrl());
+                qps.setString(8, q.isShortAnswer() ? "SHORT" : "CHOICE");
+                qps.setString(9, q.isShortAnswer() ? q.getAnswerText() : null);
                 qps.executeUpdate();
                 int questionId;
                 try (ResultSet keys = qps.getGeneratedKeys()) {
                     keys.next();
                     questionId = keys.getInt(1);
                 }
+                if (q.isShortAnswer()) continue; // tự luận ngắn: không có lựa chọn
                 // Cùng quy ước id lựa chọn với dữ liệu mẫu: questionId * 10 + (1..4)
                 for (int i = 0; i < q.getChoices().size(); i++) {
                     cps.setInt(1, questionId * 10 + i + 1);

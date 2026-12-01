@@ -1,5 +1,5 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
-import type { AttemptResult } from '../types';
+import type { AttemptResult, PracticeTopic } from '../types';
 
 export type AuthStackParamList = {
   Login: undefined;
@@ -22,6 +22,8 @@ export type UserStackParamList = {
   /** Sổ tay lỗi sai (ôn theo hộp Leitner) */
   Mistakes: undefined;
   Leaderboard: undefined;
+  /** Ôn tập nhanh (mixed) / luyện theo chủ đề */
+  Practice: { topic: PracticeTopic };
 };
 
 /** Giao diện giáo viên / quản trị: 5 tab dưới. */

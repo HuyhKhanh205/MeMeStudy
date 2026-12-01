@@ -8,6 +8,7 @@ import Emoji from '../../components/Emoji';
 import ErrorView from '../../components/ErrorView';
 import { AnswerButton, GameButton } from '../../components/game';
 import LoadingView from '../../components/LoadingView';
+import ShortAnswerBox from '../../components/ShortAnswerBox';
 import { Float, PopIn } from '../../components/motion';
 import type { UserStackParamList } from '../../navigation/types';
 import { syncUserDataFromBackend } from '../../services/mock/data';
@@ -51,6 +52,7 @@ export default function MistakesScreen(_props: Props) {
   const [session, setSession] = useState<MistakeItem[] | null>(null);
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
+  const [typed, setTyped] = useState('');
   const [result, setResult] = useState<MistakeReviewResult | null>(null);
   const [stats, setStats] = useState({ correct: 0, xp: 0 });
 
@@ -82,10 +84,11 @@ export default function MistakesScreen(_props: Props) {
     const image = resolveMediaUri(q.imageUrl);
     const audio = resolveMediaUri(q.audioUrl);
 
-    const choose = async (choiceId: number) => {
+    const isShort = q.answerType === 'SHORT';
+    const choose = async (choiceId: number | null, answerText?: string) => {
       if (result || reviewState.isLoading) return;
-      setPicked(choiceId);
-      const r = await review({ questionId: q.id, choiceId });
+      if (choiceId != null) setPicked(choiceId);
+      const r = await review({ questionId: q.id, choiceId, answerText });
       if ('data' in r && r.data) {
         const res = r.data;
         setResult(res);
@@ -100,6 +103,7 @@ export default function MistakesScreen(_props: Props) {
 
     const next = () => {
       setPicked(null);
+      setTyped('');
       setResult(null);
       setIndex((i) => i + 1);
     };
@@ -127,8 +131,19 @@ export default function MistakesScreen(_props: Props) {
           {audio ? <AudioPlayer uri={audio} label="Nghe" /> : null}
         </View>
 
+        {isShort ? (
+          <ShortAnswerBox
+            value={typed}
+            onChange={setTyped}
+            onSubmit={() => void choose(null, typed)}
+            loading={reviewState.isLoading}
+            graded={!!result}
+            acceptedAnswer={result?.acceptedAnswer ?? null}
+          />
+        ) : null}
+
         <View style={styles.choices}>
-          {q.choices.map((c, i) => {
+          {(isShort ? [] : q.choices).map((c, i) => {
             const isCorrect = result ? c.id === result.correctChoiceId : false;
             const isWrongPick = result ? c.id === picked && !result.correct : false;
             return (
@@ -156,6 +171,9 @@ export default function MistakesScreen(_props: Props) {
                     ? `Đúng rồi! +${result.xpGained} XP · lên hộp ${result.box}`
                     : 'Chưa đúng — câu này về hộp 1, lát nữa ôn lại nhé'}
               </Text>
+              {result.feedback ? (
+                <Text style={styles.feedbackText}>🦉 {result.feedback}</Text>
+              ) : null}
               {result.explanation ? (
                 <Text style={styles.feedbackText}>{result.explanation}</Text>
               ) : null}

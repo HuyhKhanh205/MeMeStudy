@@ -42,9 +42,14 @@ export default function QuestionPreview({
     stats && stats.answered > 0 ? Math.round((stats.correct * 100) / stats.answered) : null;
   const [open, setOpen] = useState(!collapsible);
   const kind = questionKind(q);
+  const isShort = q.answerType === 'SHORT';
+  const accepted = (q.answerText ?? '').split(/\r?\n/).filter((s) => s.trim());
   const correctIdx = q.choices.findIndex((c) => c.id === q.correctChoiceId);
-  const correct =
-    correctIdx >= 0 ? `${LETTERS[correctIdx]}. ${q.choices[correctIdx].content}` : '—';
+  const correct = isShort
+    ? accepted.join(' / ') || '—'
+    : correctIdx >= 0
+      ? `${LETTERS[correctIdx]}. ${q.choices[correctIdx].content}`
+      : '—';
   const imageUri = resolveMediaUri(q.imageUrl);
   const imageEmoji = emojiNameOf(q.imageUrl);
   const audioUri = resolveMediaUri(q.audioUrl);
@@ -57,6 +62,7 @@ export default function QuestionPreview({
         icon={kind.icon}
         tone={kind.label === 'Chữ' ? 'neutral' : 'primary'}
       />
+      {isShort ? <Badge label="Tự luận" icon="create-outline" tone="warning" /> : null}
       {meta ? (
         <Text style={styles.meta} numberOfLines={1}>
           {meta}
@@ -131,7 +137,15 @@ export default function QuestionPreview({
                 : `Đúng ${stats.correct}/${stats.answered} (${rate}%)${stats.blank ? ` · bỏ trống ${stats.blank}` : ''}${rate != null && rate < 50 ? ' · câu khó' : ''}`}
             </Text>
           ) : null}
-          {q.choices.map((c, i) => {
+          {isShort ? (
+            <View style={[styles.choice, styles.choiceCorrect]}>
+              <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+              <Text style={[styles.choiceText, styles.choiceTextCorrect]}>
+                Đáp án mẫu (AI chấm theo nghĩa): {accepted.join(' / ') || '—'}
+              </Text>
+            </View>
+          ) : null}
+          {(isShort ? [] : q.choices).map((c, i) => {
             const isCorrect = c.id === q.correctChoiceId;
             const picked = stats?.choiceCounts[String(c.id)] ?? 0;
             return (

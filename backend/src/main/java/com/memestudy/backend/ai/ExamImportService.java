@@ -104,6 +104,18 @@ public final class ExamImportService {
         public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
         public String getAudioUrl() { return audioUrl; }
         public void setAudioUrl(String audioUrl) { this.audioUrl = audioUrl; }
+
+        /** "CHOICE" (mặc định) | "SHORT" (tự luận ngắn: không có lựa chọn, có đáp án mẫu) */
+        private String answerType;
+        private String answerText;
+
+        public String getAnswerType() { return answerType; }
+        public void setAnswerType(String answerType) { this.answerType = answerType; }
+        public String getAnswerText() { return answerText; }
+        public void setAnswerText(String answerText) { this.answerText = answerText; }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isShortAnswer() { return "SHORT".equalsIgnoreCase(answerType); }
     }
 
     /**

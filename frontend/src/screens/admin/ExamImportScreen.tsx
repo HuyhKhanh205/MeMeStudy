@@ -46,8 +46,12 @@ function firstProblem(questions: DraftQuestion[]): string | null {
   for (let i = 0; i < questions.length; i++) {
     const q = questions[i];
     if (!q.content.trim()) return `Câu ${i + 1}: chưa có nội dung.`;
-    if (q.choices.length < 2) return `Câu ${i + 1}: cần ít nhất 2 lựa chọn.`;
-    if (q.choices.some((c) => !c.trim())) return `Câu ${i + 1}: còn lựa chọn để trống.`;
+    if (q.answerType === 'SHORT') {
+      if (!(q.answerText ?? '').trim()) return `Câu ${i + 1}: chưa có đáp án mẫu cho câu tự luận.`;
+    } else {
+      if (q.choices.length < 2) return `Câu ${i + 1}: cần ít nhất 2 lựa chọn.`;
+      if (q.choices.some((c) => !c.trim())) return `Câu ${i + 1}: còn lựa chọn để trống.`;
+    }
     if (q.audioUrl?.startsWith('tts:') && !q.audioUrl.slice(4).trim()) {
       return `Câu ${i + 1}: lời đọc bằng giọng máy đang trống.`;
     }
@@ -236,13 +240,24 @@ export default function ExamImportScreen({ navigation }: Props) {
       durationMinutes: minutes,
       deadline: deadline.trim(),
       questions: draft.questions.map(
-        ({ content, choices, correctIndex, explanation, imageUrl, audioUrl }) => ({
-          content: content.trim(),
-          choices: choices.map((c) => c.trim()),
+        ({
+          content,
+          choices,
           correctIndex,
+          explanation,
+          imageUrl,
+          audioUrl,
+          answerType,
+          answerText,
+        }) => ({
+          content: content.trim(),
+          choices: answerType === 'SHORT' ? [] : choices.map((c) => c.trim()),
+          correctIndex: answerType === 'SHORT' ? 0 : correctIndex,
           explanation: explanation.trim(),
           imageUrl: imageUrl ?? null,
           audioUrl: audioUrl ?? null,
+          answerType: answerType ?? 'CHOICE',
+          answerText: answerType === 'SHORT' ? (answerText ?? '').trim() : null,
         }),
       ),
     });

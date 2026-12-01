@@ -17,6 +17,10 @@ public class QuestionDto {
     private String audioUrl;
     private String imageUrl;
     private String explanation;
+    /** "CHOICE" (trắc nghiệm) | "SHORT" (tự luận ngắn, AI chấm theo nghĩa) */
+    private String answerType = "CHOICE";
+    /** Đáp án mẫu của câu tự luận (mỗi dòng một cách trả lời được chấp nhận); ẩn khi gửi cho học sinh làm bài */
+    private String answerText;
 
     public QuestionDto() {
     }
@@ -57,7 +61,7 @@ public class QuestionDto {
 
     /** Bản sao ẩn đáp án đúng khi trả đề thi cho học sinh làm bài. */
     public QuestionDto withoutAnswer() {
-        return new QuestionDto(
+        QuestionDto q = new QuestionDto(
                 this.id,
                 this.examId,
                 this.type,
@@ -69,7 +73,19 @@ public class QuestionDto {
                 this.imageUrl,
                 null
         );
+        q.answerType = this.answerType;
+        return q;
     }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean isShortAnswer() {
+        return "SHORT".equalsIgnoreCase(answerType);
+    }
+
+    public String getAnswerType() { return answerType; }
+    public void setAnswerType(String answerType) { this.answerType = answerType == null ? "CHOICE" : answerType; }
+    public String getAnswerText() { return answerText; }
+    public void setAnswerText(String answerText) { this.answerText = answerText; }
 
     public int getId() {
         return id;

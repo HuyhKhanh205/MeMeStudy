@@ -329,6 +329,37 @@ step1_test --quick  7/9  (2 trường hợp "nộp trễ" cần chờ 95 giây, 
 
 **Giai đoạn sau** (cần tài khoản dịch vụ hoặc việc lớn): đăng nhập Google, quên mật khẩu qua email (SMTP), Sentry, thông báo đẩy (cần dev build / FCM), chế độ thi trực tiếp kiểu Kahoot, chấm phát âm, thêm dạng câu hỏi, tài khoản phụ huynh, offline, CI/CD, giới hạn tần suất gọi API, đa ngôn ngữ, giao diện tối, admin quản lý giáo viên, ma trận đề / thẻ độ khó, AI chấm tự luận, gợi ý bài học.
 
+### 2.11. Ôn tập nhanh / luyện theo chủ đề + câu tự luận ngắn AI chấm (01/12/2026)
+
+**Lỗi cũ:** "Luyện theo chủ đề" chỉ mở lại nguyên một bài của vòng 2 (4 chủ đề đều trỏ về bài 201–203, không lọc câu); "Ôn theo vòng" chỉ chuyển sang danh sách vòng.
+
+**Ôn tập nhanh / luyện theo chủ đề** (`PracticeStore`, `/practice/*`, màn `PracticeScreen`):
+- 10 câu: trộn ngẫu nhiên ("Ôn nhanh") hoặc theo chủ đề — Nghe (câu LISTENING), Hình ảnh (IMAGE), Tự luận ngắn, Ngữ pháp / Từ vựng (câu chữ, tách theo dấu hiệu chỗ trống, chia động từ…).
+- Chỉ lấy câu của bài vòng thi + câu thuộc đề học sinh đã được xem lại; bỏ đề giao cho lớp khác.
+- Chấm ngay từng câu (đáp án, lời giải, nhận xét AI với câu tự luận); câu sai vào sổ tay lỗi sai; xong phiên lưu `practice_sessions`, +2 XP mỗi câu đúng (tính cả vào bảng xếp hạng tuần).
+
+**Câu tự luận ngắn** (`answer_type = 'SHORT'`, đáp án mẫu `answer_text`, mỗi dòng một cách đúng):
+- Giáo viên chọn "Trắc nghiệm / Tự luận ngắn" trên thẻ soạn câu (soạn đề, sửa đề); xem trước có nhãn "Tự luận" + đáp án mẫu; thống kê câu không tính câu đã gõ là bỏ trống; nhân bản đề giữ dạng câu.
+- Học sinh gõ câu trả lời ở màn Làm bài, Luyện tập, Sổ tay lỗi sai; máy chủ không gửi đáp án mẫu trước khi được xem lại.
+- `ShortAnswerGrader`: trống → sai; khớp đáp án mẫu (bỏ hoa thường, dấu câu) hoặc sai chính tả nhỏ (giống ≥ 85%) → đúng; còn lại gửi **một lượt** cho Gemini chấm theo nghĩa kèm nhận xét tiếng Việt (câu trả lời của học sinh được đánh dấu là dữ liệu, không làm theo yêu cầu bên trong).
+- Kết quả lưu `attempt_answers.answer_text / feedback`; màn Kết quả hiện "Bạn trả lời", nhận xét, đáp án mẫu.
+
+**Sự cố tìm ra khi thử:** nộp bài có câu tự luận mất 12–40 giây. Nguyên nhân: model mặc định `gemini-3.6-flash` đang **hết hạn mức (429)** với khoá hiện tại, SDK tự thử lại nhiều lần. Đã xử lý:
+- bộ chấm dùng model riêng `gemini-3.5-flash-lite` (1–5 giây; đổi bằng `GEMINI_GRADER_MODEL`), suy nghĩ mức MINIMAL;
+- giới hạn cứng 12 giây, quá hạn → chấm dự phòng theo từ khoá (≥ 50% từ chính, không lệch phủ định), nhận xét ghi "(máy chấm theo từ khoá)";
+- làm nóng kết nối Gemini khi backend khởi động; app chờ tối đa 30 giây với các yêu cầu có chấm AI.
+- **Lưu ý:** "Cú AI giải thích", Gemini đọc file và soạn đề vẫn dùng `GEMINI_MODEL` (mặc định `gemini-3.6-flash`) nên có thể chậm / lỗi 429 cho tới khi hạn mức hồi lại; có thể đặt `GEMINI_MODEL=gemini-3.5-flash-lite` trong `backend/ai.local.properties`.
+
+**Kiểm tra:**
+- `short_practice_test.py`: 32 trường hợp — thiếu đáp án mẫu → 400; học sinh không thấy đáp án mẫu trước khi nộp; "School Canten!" (sai chính tả) đúng; diễn đạt khác cùng nghĩa → AI chấm đúng; "green" ≠ "blue" sai, có nhận xét; điểm 3/4 = 75; lịch sử + xem lại có câu trả lời, nhận xét, đáp án mẫu; thống kê; luyện nghe 3 câu đều là câu nghe, không lộ đáp án, chấm ngay, 409 khi trả lời lại, 400 câu ngoài phiên, 404 phiên của người khác; câu sai vào sổ tay; tổng kết +2 XP; luyện tự luận "It is blue" khớp "blue"; ôn sổ tay câu tự luận bằng chữ → lên hộp 2. Database như cũ.
+- App web (backend thật, 390px): làm đề có 2 câu tự luận + 1 trắc nghiệm, màn Kết quả hiện câu trả lời / nhận xét / đáp án mẫu; Luyện tự luận: "so our teeth don't get dirty and we stay healthy" và "we have lunch at our school's cafeteria" được AI chấm đúng (2–3 giây); Ôn nhanh trắc nghiệm chấm ngay; giáo viên xem trước câu tự luận và đổi dạng câu ở màn Sửa câu hỏi. Console không lỗi. Đề thử đã xoá.
+
+**Sự cố khi chạy lại bộ kiểm tra (01/12):** script `settings_test.py` (viết khi database chỉ có đề 9001) xoá mọi đề giáo viên trừ 9001 → mất 2 đề giáo viên tạo hôm đó: 9002 "Ôn tập nghe tiếng Anh" (1 câu, 1 bài nộp) và 9003 "Ôn tập Unit 5: Challenge - Thì Hiện tại đơn" (10 câu). MariaDB không bật binlog nên không khôi phục từ database được.
+- Đã lấy lại nội dung 11 câu (lựa chọn, lời đọc giọng máy), tên, hạn nộp, cài đặt từ bộ nhớ app web đang mở, tạo lại đúng mã 9002 / 9003 với cài đặt cũ, giao lại 9002 cho lớp 5A - 2026.
+- **Không lấy lại được:** lời giải và bài nộp (100 điểm) của 9002; đáp án đúng được suy ra từ nội dung câu / lời đọc (bản trích: `khoi-phuc-de-9002-9003.json`) — giáo viên nên xem lại.
+- Đã sửa các script kiểm tra: chỉ xoá đề do chính test tạo; sao lưu rồi trả lại dữ liệu thật (cài đặt bài 202, sổ tay / XP / luyện tập của tài khoản `user`); không còn giả định database trống. Chạy lại: dữ liệu trước và sau giống hệt nhau.
+- **Khuyến nghị:** bật binlog hoặc sao lưu định kỳ (`mariadb-dump memestudy > backup.sql`) trước khi chạy test trên database đang dùng thật; tốt nhất chạy test trên database riêng.
+
 ## 3. Kế hoạch deploy
 
 ### 3.1. Kiến trúc mục tiêu

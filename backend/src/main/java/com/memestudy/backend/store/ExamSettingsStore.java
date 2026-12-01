@@ -250,6 +250,11 @@ public final class ExamSettingsStore {
         "ALTER TABLE attempts ADD COLUMN IF NOT EXISTS teacher_comment VARCHAR(1000) DEFAULT NULL",
         // Lời đọc bằng giọng máy lưu dạng "tts:<nội dung>" trong audio_url → cần dài hơn 255 ký tự
         "ALTER TABLE questions MODIFY audio_url VARCHAR(1000) DEFAULT NULL",
+        // Tự luận ngắn (AI chấm theo nghĩa): kiểu trả lời + đáp án mẫu; bài làm lưu chữ học sinh gõ + nhận xét
+        "ALTER TABLE questions ADD COLUMN IF NOT EXISTS answer_type VARCHAR(10) NOT NULL DEFAULT 'CHOICE'",
+        "ALTER TABLE questions ADD COLUMN IF NOT EXISTS answer_text VARCHAR(1000) DEFAULT NULL",
+        "ALTER TABLE attempt_answers ADD COLUMN IF NOT EXISTS answer_text VARCHAR(500) DEFAULT NULL",
+        "ALTER TABLE attempt_answers ADD COLUMN IF NOT EXISTS feedback VARCHAR(500) DEFAULT NULL",
     };
 
     /** DDL dùng cho script SQL và tự tạo bảng ở database cũ. */
